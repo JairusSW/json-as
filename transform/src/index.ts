@@ -5273,8 +5273,7 @@ export class JSONTransform extends Visitor {
       .map((name) => `  let ${name} = false;\n`)
       .join("");
 
-    if (!STRICT || sortedMembers.object.length || sortedMembers.array.length)
-      DESERIALIZE += indent + "  let depth: i32 = 0;\n";
+    DESERIALIZE += indent + "  let depth: i32 = 0;\n";
     DESERIALIZE += indent + "  let lastIndex: usize = 0;\n\n";
 
     DESERIALIZE +=
@@ -5450,26 +5449,20 @@ export class JSONTransform extends Visitor {
       type: "string" | "array" | "object" | "number" | "boolean" | "null",
     ) => {
       if (!members.length) {
-        if (STRICT) {
-          DESERIALIZE +=
-            indent +
-            '              throw new Error("Unexpected key value pair in JSON object \'" + JSON.Util.ptrToStr(keyStart, keyEnd) + ":" + JSON.Util.ptrToStr(lastIndex, srcStart) + "\' at position " + (srcEnd - srcStart).toString());\n';
-        } else {
-          if (type == "string") {
-            DESERIALIZE += indent + "              srcStart += 4;\n";
-          } else if (type == "boolean" || type == "null" || type == "number") {
-            DESERIALIZE += indent + "              srcStart += 2;\n";
-          }
-
-          DESERIALIZE += indent + "              keyStart = 0;\n";
-          if (
-            type == "string" ||
-            type == "object" ||
-            type == "array" ||
-            type == "number"
-          )
-            DESERIALIZE += indent + "              break;\n";
+        if (type == "string") {
+          DESERIALIZE += indent + "              srcStart += 4;\n";
+        } else if (type == "boolean" || type == "null" || type == "number") {
+          DESERIALIZE += indent + "              srcStart += 2;\n";
         }
+
+        DESERIALIZE += indent + "              keyStart = 0;\n";
+        if (
+          type == "string" ||
+          type == "object" ||
+          type == "array" ||
+          type == "number"
+        )
+          DESERIALIZE += indent + "              break;\n";
       } else {
         const groups = groupMembers(members);
         DESERIALIZE += "     switch (<u32>keyEnd - <u32>keyStart) {\n";
@@ -5497,25 +5490,19 @@ export class JSONTransform extends Visitor {
         }
 
         DESERIALIZE += "    default: {\n";
-        if (STRICT) {
-          DESERIALIZE +=
-            indent +
-            '              throw new Error("Unexpected key value pair in JSON object \'" + JSON.Util.ptrToStr(keyStart, keyEnd) + ":" + JSON.Util.ptrToStr(lastIndex, srcStart) + "\' at position " + (srcEnd - srcStart).toString());\n';
-        } else {
-          if (type == "string") {
-            DESERIALIZE += indent + "              srcStart += 4;\n";
-          } else if (type == "boolean" || type == "null" || type == "number") {
-            DESERIALIZE += indent + "              srcStart += 2;\n";
-          }
-          DESERIALIZE += indent + "              keyStart = 0;\n";
-          if (
-            type == "string" ||
-            type == "object" ||
-            type == "array" ||
-            type == "number"
-          )
-            DESERIALIZE += indent + "              break;\n";
+        if (type == "string") {
+          DESERIALIZE += indent + "              srcStart += 4;\n";
+        } else if (type == "boolean" || type == "null" || type == "number") {
+          DESERIALIZE += indent + "              srcStart += 2;\n";
         }
+        DESERIALIZE += indent + "              keyStart = 0;\n";
+        if (
+          type == "string" ||
+          type == "object" ||
+          type == "array" ||
+          type == "number"
+        )
+          DESERIALIZE += indent + "              break;\n";
         DESERIALIZE += "        }\n";
         DESERIALIZE += "    }\n";
         if (type != "null" && type != "boolean") DESERIALIZE += "  break;\n";
@@ -5676,7 +5663,7 @@ export class JSONTransform extends Visitor {
     };
 
     let mbElse = "      ";
-    if (!STRICT || sortedMembers.string.length) {
+    {
       // generateGroups(sortedMembers.string, generateComparisons)
       DESERIALIZE += mbElse + "if (code == 34) {\n";
       DESERIALIZE += "          lastIndex = srcStart;\n";
@@ -5742,19 +5729,11 @@ export class JSONTransform extends Visitor {
             DESERIALIZE += indent + "            }";
           }
 
-          if (STRICT) {
-            DESERIALIZE += " else {\n";
-            DESERIALIZE +=
-              indent +
-              '              throw new Error("Unexpected key value pair in JSON object \'" + JSON.Util.ptrToStr(keyStart, keyEnd) + ":" + JSON.Util.ptrToStr(lastIndex, srcStart) + "\' at position " + (srcEnd - srcStart).toString());\n';
-            DESERIALIZE += indent + "            }\n";
-          } else {
-            DESERIALIZE += " else {\n";
-            DESERIALIZE += indent + "              srcStart += 4;\n";
-            DESERIALIZE += indent + "              keyStart = 0;\n";
-            DESERIALIZE += indent + "              break;\n";
-            DESERIALIZE += indent + "            }\n";
-          }
+          DESERIALIZE += " else {\n";
+          DESERIALIZE += indent + "              srcStart += 4;\n";
+          DESERIALIZE += indent + "              keyStart = 0;\n";
+          DESERIALIZE += indent + "              break;\n";
+          DESERIALIZE += indent + "            }\n";
         },
         "string",
       );
@@ -5766,7 +5745,7 @@ export class JSONTransform extends Visitor {
       mbElse = " else ";
     }
 
-    if (!STRICT || sortedMembers.number.length) {
+    {
       DESERIALIZE += mbElse + "if (code - 48 <= 9 || code == 45) {\n";
       DESERIALIZE += "        lastIndex = srcStart;\n";
       DESERIALIZE += "        srcStart += 2;\n";
@@ -5833,19 +5812,11 @@ export class JSONTransform extends Visitor {
             DESERIALIZE += indent + "            }";
           }
 
-          if (STRICT) {
-            DESERIALIZE += " else {\n";
-            DESERIALIZE +=
-              indent +
-              '              throw new Error("Unexpected key value pair in JSON object \'" + JSON.Util.ptrToStr(keyStart, keyEnd) + ":" + JSON.Util.ptrToStr(lastIndex, srcStart) + "\' at position " + (srcEnd - srcStart).toString());\n';
-            DESERIALIZE += indent + "            }\n";
-          } else {
-            DESERIALIZE += " else {\n";
-            DESERIALIZE += indent + "              srcStart += 2;\n";
-            DESERIALIZE += indent + "              keyStart = 0;\n";
-            DESERIALIZE += indent + "              break;\n";
-            DESERIALIZE += indent + "            }\n";
-          }
+          DESERIALIZE += " else {\n";
+          DESERIALIZE += indent + "              srcStart += 2;\n";
+          DESERIALIZE += indent + "              keyStart = 0;\n";
+          DESERIALIZE += indent + "              break;\n";
+          DESERIALIZE += indent + "            }\n";
         },
         "number",
       );
@@ -5856,7 +5827,7 @@ export class JSONTransform extends Visitor {
       mbElse = " else ";
     }
 
-    if (!STRICT || sortedMembers.object.length) {
+    {
       DESERIALIZE += mbElse + "if (code == 123) {\n";
       DESERIALIZE += "        lastIndex = srcStart;\n";
       DESERIALIZE += "        depth++;\n";
@@ -5937,18 +5908,10 @@ export class JSONTransform extends Visitor {
             DESERIALIZE += indent + "            }";
           }
 
-          if (STRICT) {
-            DESERIALIZE += " else {\n";
-            DESERIALIZE +=
-              indent +
-              '              throw new Error("Unexpected key value pair in JSON object \'" + JSON.Util.ptrToStr(keyStart, keyEnd) + ":" + JSON.Util.ptrToStr(lastIndex, srcStart) + "\' at position " + (srcEnd - srcStart).toString());\n';
-            DESERIALIZE += indent + "            }\n";
-          } else {
-            DESERIALIZE += " else {\n";
-            DESERIALIZE += indent + "              keyStart = 0;\n";
-            DESERIALIZE += indent + "              break;\n";
-            DESERIALIZE += indent + "            }\n";
-          }
+          DESERIALIZE += " else {\n";
+          DESERIALIZE += indent + "              keyStart = 0;\n";
+          DESERIALIZE += indent + "              break;\n";
+          DESERIALIZE += indent + "            }\n";
         },
         "object",
       );
@@ -5961,7 +5924,7 @@ export class JSONTransform extends Visitor {
       DESERIALIZE += "      }"; // Close first char check
       mbElse = " else ";
     }
-    if (!STRICT || sortedMembers.array.length) {
+    {
       DESERIALIZE += mbElse + "if (code == 91) {\n";
       DESERIALIZE += "        lastIndex = srcStart;\n";
       DESERIALIZE += "        depth++;\n";
@@ -6042,18 +6005,10 @@ export class JSONTransform extends Visitor {
             DESERIALIZE += indent + "            }";
           }
 
-          if (STRICT) {
-            DESERIALIZE += " else {\n";
-            DESERIALIZE +=
-              indent +
-              '              throw new Error("Unexpected key value pair in JSON object \'" + JSON.Util.ptrToStr(keyStart, keyEnd) + ":" + JSON.Util.ptrToStr(lastIndex, srcStart) + "\' at position " + (srcEnd - srcStart).toString());\n';
-            DESERIALIZE += indent + "            }\n";
-          } else {
-            DESERIALIZE += " else {\n";
-            DESERIALIZE += indent + "              keyStart = 0;\n";
-            DESERIALIZE += indent + "              break;\n";
-            DESERIALIZE += indent + "            }\n";
-          }
+          DESERIALIZE += " else {\n";
+          DESERIALIZE += indent + "              keyStart = 0;\n";
+          DESERIALIZE += indent + "              break;\n";
+          DESERIALIZE += indent + "            }\n";
         },
         "array",
       );
@@ -6067,7 +6022,7 @@ export class JSONTransform extends Visitor {
       mbElse = " else ";
     }
 
-    if (!STRICT || sortedMembers.boolean.length) {
+    {
       // TRUE
       DESERIALIZE += mbElse + "if (code == 116) {\n";
 
@@ -6133,19 +6088,11 @@ export class JSONTransform extends Visitor {
             DESERIALIZE += indent + "          }";
           }
 
-          if (STRICT) {
-            DESERIALIZE += " else {\n";
-            DESERIALIZE +=
-              indent +
-              '            throw new Error("Unexpected key value pair in JSON object \'" + JSON.Util.ptrToStr(keyStart, keyEnd) + ":" + JSON.Util.ptrToStr(lastIndex, srcStart) + "\' at position " + (srcEnd - srcStart).toString());\n';
-            DESERIALIZE += indent + "          }\n";
-          } else {
-            DESERIALIZE += " else { \n";
-            DESERIALIZE += indent + "              srcStart += 2;\n";
-            DESERIALIZE += indent + "              keyStart = 0;\n";
-            DESERIALIZE += indent + "              break;\n";
-            DESERIALIZE += indent + "            }\n";
-          }
+          DESERIALIZE += " else { \n";
+          DESERIALIZE += indent + "              srcStart += 2;\n";
+          DESERIALIZE += indent + "              keyStart = 0;\n";
+          DESERIALIZE += indent + "              break;\n";
+          DESERIALIZE += indent + "            }\n";
         },
         "boolean",
       );
@@ -6224,19 +6171,11 @@ export class JSONTransform extends Visitor {
             DESERIALIZE += indent + "          }";
           }
 
-          if (STRICT) {
-            DESERIALIZE += " else {\n";
-            DESERIALIZE +=
-              indent +
-              '            throw new Error("Unexpected key value pair in JSON object \'" + JSON.Util.ptrToStr(keyStart, keyEnd) + ":" + JSON.Util.ptrToStr(lastIndex, srcStart) + "\' at position " + (srcEnd - srcStart).toString());\n';
-            DESERIALIZE += indent + "          }\n";
-          } else {
-            DESERIALIZE += " else { \n";
-            DESERIALIZE += indent + "              srcStart += 2;\n";
-            DESERIALIZE += indent + "              keyStart = 0;\n";
-            DESERIALIZE += indent + "              break;\n";
-            DESERIALIZE += indent + "            }\n";
-          }
+          DESERIALIZE += " else { \n";
+          DESERIALIZE += indent + "              srcStart += 2;\n";
+          DESERIALIZE += indent + "              keyStart = 0;\n";
+          DESERIALIZE += indent + "              break;\n";
+          DESERIALIZE += indent + "            }\n";
         },
         "boolean",
       );
@@ -6247,7 +6186,7 @@ export class JSONTransform extends Visitor {
       mbElse = " else ";
     }
 
-    if (!STRICT || sortedMembers.null.length) {
+    {
       DESERIALIZE += mbElse + "if (code == 110) {\n";
 
       DESERIALIZE +=
@@ -6311,19 +6250,11 @@ export class JSONTransform extends Visitor {
             DESERIALIZE += indent + "          }";
           }
 
-          if (STRICT) {
-            DESERIALIZE += " else {\n";
-            DESERIALIZE +=
-              indent +
-              '            throw new Error("Unexpected key value pair in JSON object \'" + JSON.Util.ptrToStr(keyStart, keyEnd) + ":" + JSON.Util.ptrToStr(lastIndex, srcStart) + "\' at position " + (srcEnd - srcStart).toString());\n';
-            DESERIALIZE += indent + "          }\n";
-          } else {
-            DESERIALIZE += " else { \n";
-            DESERIALIZE += indent + "              srcStart += 2;\n";
-            DESERIALIZE += indent + "              keyStart = 0;\n";
-            DESERIALIZE += indent + "              break;\n";
-            DESERIALIZE += indent + "            }\n";
-          }
+          DESERIALIZE += " else { \n";
+          DESERIALIZE += indent + "              srcStart += 2;\n";
+          DESERIALIZE += indent + "              keyStart = 0;\n";
+          DESERIALIZE += indent + "              break;\n";
+          DESERIALIZE += indent + "            }\n";
         },
         "null",
       );

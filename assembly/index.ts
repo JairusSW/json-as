@@ -25,8 +25,11 @@ import {
   decodeCursorKey,
 } from "./deserialize/cursor-value";
 import {
+  MAX_CURSOR_DEPTH,
   scanCursorString,
+  readCursorRootString,
   readCursorLiteral,
+  readCursorNumber,
   skipCursorWhitespace,
   skipCursorString,
   skipTrustedCursorString,
@@ -36,6 +39,7 @@ import {
   skipCursorNativeArray,
   skipCheckedValue,
   validateCursor,
+  resetRawValidationReuse,
 } from "./deserialize/cursor";
 
 import { OBJECT, OBJECT_MAXSIZE, TOTAL_OVERHEAD } from "rt/common";
@@ -117,6 +121,7 @@ import {
   objectFieldTraceTier,
   recordObjectFieldTrace,
   setPrettyParse,
+  cursorLink,
 } from "./deserialize/parseMode";
 import {
   BACK_SLASH,
@@ -143,7 +148,6 @@ import {
   hasLongPrettyIndent_SIMD,
   skipPrettyWhitespace_SIMD,
 } from "./util/prettyWhitespaceSimd";
-import { normalizeJSONEncoding, validateJSON } from "./util/validateJson";
 
 const VAL_QNAN: u64 = 0x7ffc000000000000; // boxed signature (quiet NaN)
 const VAL_TAG_SHIFT: u8 = 45;
@@ -514,7 +518,45 @@ export namespace JSON {
     offset: usize = 0,
     depth: i32 = 0,
   ): usize {
+    if (
+      JSON_MODE != JSONMode.NAIVE &&
+      !isNullable<T>() &&
+      !isBoolean<T>() &&
+      isInteger<T>()
+    ) {
+      return readCursorNumber<T>(start, end, dst + offset);
+    }
+    if (isArray<nonnull<T>>()) {
+      if (
+        isInteger<valueof<nonnull<T>>>() &&
+        idof<nonnull<T>>() == idof<Array<valueof<nonnull<T>>>>() &&
+        depth < MAX_CURSOR_DEPTH &&
+        start < end &&
+        end - start >= 4 &&
+        load<u32>(start) == 0x005d_005b // []
+      ) {
+        const empty = newEmptyArray<Array<valueof<nonnull<T>>>>();
+        const ptr = changetype<usize>(empty);
+        store<usize>(dst + offset, ptr);
+        cursorLink(dst, ptr, false);
+        return start + 4;
+      }
+    }
+    if (JSON_MODE == JSONMode.NAIVE)
+      return readCursorValue<T>(start, end, dst, offset, depth, 0);
     return readCursorValue<T>(start, end, dst, offset, depth);
+  }
+
+
+  @inline function __cursorValueWhitespace(ptr: usize, end: usize): usize {
+    if (JSON_MODE == JSONMode.SIMD) {
+      if (ptr >= end) return ptr;
+      const first = load<u16>(ptr);
+      if (first > 32) return ptr;
+      if (first == 32 && end - ptr >= 4 && load<u16>(ptr, 2) > 32)
+        return ptr + 2;
+    }
+    return skipCursorWhitespace(ptr, end);
   }
 
 
@@ -610,7 +652,7 @@ export namespace JSON {
    * independently of the JSON_STRICT setting used for ordinary JSON.parse.
    */
   export function validate(data: string): bool {
-    return validateCursor(normalizeJSONEncoding(data));
+    return validateCursor(data);
   }
 
   export function parse<T, __JSON_PLAN = i32>(
@@ -621,31 +663,34 @@ export namespace JSON {
       if (changetype<usize>(out) == 0) clearStringFieldTrace();
     } else clearStringFieldTrace();
     if (JSON_STRICT) {
-      data = normalizeJSONEncoding(data);
+      if (
+        JSON_MODE == JSONMode.SIMD ||
+        (ASC_FEATURE_SIMD && JSON_MODE == JSONMode.SWAR)
+      )
+        resetRawValidationReuse();
       let fresh = true;
       if (isReference<T>() || isManaged<T>())
         fresh = changetype<usize>(out) == 0;
       if (fresh && __cursorSupports<T>()) {
+        const start = changetype<usize>(data);
+        const end = start + ((<usize>data.length) << 1);
+        const first = skipCursorWhitespace(start, end);
         if (isNullable<T>()) {
-          const start = skipCursorWhitespace(
-            changetype<usize>(data),
-            changetype<usize>(data) + ((<usize>data.length) << 1),
-          );
-          const end = changetype<usize>(data) + ((<usize>data.length) << 1);
-          const next = readCursorLiteral(start, end, 110);
+          const next = readCursorLiteral(first, end, 110);
           if (next && skipCursorWhitespace(next, end) == end)
             return changetype<T>(0);
         }
         if (isBoolean<T>() || isInteger<T>() || isFloat<T>()) {
-          const start = skipCursorWhitespace(
-            changetype<usize>(data),
-            changetype<usize>(data) + ((<usize>data.length) << 1),
-          );
-          const end = changetype<usize>(data) + ((<usize>data.length) << 1);
-          const next = __cursorRead<T>(start, end, CURSOR_SCALAR_ROOT);
+          const next = __cursorRead<T>(first, end, CURSOR_SCALAR_ROOT);
           if (!next || skipCursorWhitespace(next, end) != end)
             throw new Error("Invalid JSON syntax or target value");
           return load<T>(CURSOR_SCALAR_ROOT);
+        }
+        if (isString<T>()) {
+          const value = readCursorRootString(first, end);
+          if (value === null)
+            throw new Error("Invalid JSON syntax or target value");
+          return changetype<T>(value);
         }
         if (isReference<T>() || isManaged<T>()) {
           const type = changetype<nonnull<T>>(0);
@@ -653,16 +698,12 @@ export namespace JSON {
             type instanceof JSON.Raw &&
             !isDefined(type.__DESERIALIZE_CURSOR)
           ) {
-            const first = skipCursorWhitespace(
-              changetype<usize>(data),
-              changetype<usize>(data) + ((<usize>data.length) << 1),
-            );
-            const end = changetype<usize>(data) + ((<usize>data.length) << 1);
             const next = skipCheckedValue(first, end);
             if (!next || skipCursorWhitespace(next, end) != end)
               throw new Error("Invalid JSON syntax");
             // Raw roots intentionally preserve trailing whitespace.
-            return changetype<T>(JSON.Raw.from(JSON.Util.ptrToStr(first, end)));
+            const raw = first == start ? data : JSON.Util.ptrToStr(first, end);
+            return changetype<T>(JSON.Raw.from(raw));
           }
           // @ts-expect-error: transform-generated checked object reader
           if (isDefined(type.__DESERIALIZE_CURSOR)) {
@@ -681,46 +722,32 @@ export namespace JSON {
             const obj = changetype<nonnull<T>>(
               allocateObject(offsetof<nonnull<T>>(), idof<nonnull<T>>()),
             );
-            const start = changetype<usize>(data);
-            const end = start + ((<usize>data.length) << 1);
             let next: usize;
             // @ts-expect-error: generated marker for fully owned scalar fields
             if (isDefined(type.__DESERIALIZE_SOURCE_FREE)) {
               initializeCursorObject(obj);
               if (isReference<__JSON_PLAN>())
                 next = obj.__DESERIALIZE_CURSOR(
-                  skipCursorWhitespace(start, end),
+                  first,
                   end,
                   obj,
                   0,
                   changetype<__JSON_PLAN>(0),
                 );
-              else
-                next = obj.__DESERIALIZE_CURSOR(
-                  skipCursorWhitespace(start, end),
-                  end,
-                  obj,
-                  0,
-                );
+              else next = obj.__DESERIALIZE_CURSOR(first, end, obj, 0);
             } else {
               const previous = getParseSrc();
               setParseSrc(data);
               initializeCursorObject(obj);
               if (isReference<__JSON_PLAN>())
                 next = obj.__DESERIALIZE_CURSOR(
-                  skipCursorWhitespace(start, end),
+                  first,
                   end,
                   obj,
                   0,
                   changetype<__JSON_PLAN>(0),
                 );
-              else
-                next = obj.__DESERIALIZE_CURSOR(
-                  skipCursorWhitespace(start, end),
-                  end,
-                  obj,
-                  0,
-                );
+              else next = obj.__DESERIALIZE_CURSOR(first, end, obj, 0);
               setParseSrc(previous);
             }
             if (isDefined(__endAllocBatch)) __endAllocBatch(previousBatch);
@@ -733,12 +760,10 @@ export namespace JSON {
           }
         }
         const slot = new CursorSlot<T>();
-        const start = changetype<usize>(data);
-        const end = start + ((<usize>data.length) << 1);
         const previous = getParseSrc();
         setParseSrc(data);
         const next = __cursorRead<T>(
-          skipCursorWhitespace(start, end),
+          first,
           end,
           changetype<usize>(slot),
           offsetof<CursorSlot<T>>("value"),
@@ -750,7 +775,7 @@ export namespace JSON {
           throw new Error("Invalid JSON syntax or target value");
         return slot.value;
       }
-      if (!validateJSON(data)) throw new Error("Invalid JSON syntax");
+      if (!validateCursor(data)) throw new Error("Invalid JSON syntax");
     }
     let managePretty = false;
     let simdPretty = false;

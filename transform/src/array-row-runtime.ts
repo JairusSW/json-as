@@ -79,8 +79,8 @@ export const ARRAY_ROW_SOURCES = new Map<string, readonly [string, string]>([
   [
     "own:assembly/index",
     [
-      "9af71b3f300988bf92bcee8f95004b9248fece52c77afa8cdee12ffcf56b6d1d",
-      "17eb9cdd39d7e5d8759f28d339c55fc0a7db756489f785b4bb7784f2a20f754b",
+      "77245542ca0e84b050981b0bb1151028beab01e9e7d6d644861967e695862876",
+      "603cace358890dce26070f7d3b51579a4d10bea5cb1a679867f163559e41706b",
     ],
   ],
   [
@@ -93,8 +93,8 @@ export const ARRAY_ROW_SOURCES = new Map<string, readonly [string, string]>([
   [
     "own:assembly/util/nativeArray",
     [
-      "37b413074bfae849d0f34a1e63e6fc3c8e747daec500efdb5afb4331d585a136",
-      "17c74ca5c7ec9633efe91de03a2b679daa27e23f21b58784eec1fc6b3debabf8",
+      "0ea7b0cb5234efe751eee0a6a76d381d9eac9411375d3426bed7293b63a52ae9",
+      "e9206c20a1cd48ab096535951de8b591aaef7edb52bbf3463805f25e5dcfaf76",
     ],
   ],
   [

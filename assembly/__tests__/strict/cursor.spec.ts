@@ -116,7 +116,7 @@ describe("Checked object cursors reject malformed grammar without replay", () =>
     '{"child":{"values":[1e+,2]}}',
     '{"child":{"values":[01.25,2]}}',
     '{"child":{"values":[NaN]}}',
-    '{"count":1,"unknown":{"x":2}}',
+    '{"count":1,"unknown":{"x":[2,]}}',
     '{"count":1}false',
     '{"line\\u00zzkey":"bad"}',
     '{"names":["raw\u0001"]}',
@@ -125,6 +125,119 @@ describe("Checked object cursors reject malformed grammar without replay", () =>
   ];
   for (let i = 0; i < inputs.length; i++) rejectRecord(inputs[i]);
   expect(JSON.parse<CursorRecord>('{"count":3}').count).toBe(3);
+  expect(
+    JSON.parse<CursorRecord>('{"unknown":{"x":[2,null]},"count":4}').count,
+  ).toBe(4);
+});
+
+describe("Parsed Raw owns its text after input buffer reuse", () => {
+  const original = '{"raw":[1,2,3,4]}';
+  const replacement = '{"raw":[9,8,7,6]}';
+  const source = original.repeat(2).substring(0, original.length);
+  const raw = JSON.parse<Map<string, JSON.Raw>>(source).get("raw");
+
+  const output = JSON.stringify<JSON.Raw>(JSON.Raw.from(replacement), source);
+
+  expect(output).toBe(replacement);
+  expect(changetype<usize>(output) == changetype<usize>(source)).toBe(true);
+  expect(raw.data).toBe("[1,2,3,4]");
+});
+
+
+@json
+class CursorRawPair {
+  first: JSON.Raw = JSON.Raw.from("null");
+  second: JSON.Raw = JSON.Raw.from("null");
+}
+
+describe("Repeated Raw fields validate their exact text and own independent buffers", () => {
+  const text = '{"padding":"' + "a".repeat(270) + '","nested":[[0]]}';
+  const prefix = '{"first":' + text + ',"second":';
+  const source = prefix + text + "}";
+  const pair = JSON.parse<CursorRawPair>(source);
+  expect(pair.first.data).toBe(text);
+  expect(pair.second.data).toBe(text);
+
+  const replacement = '"' + "x".repeat(text.length - 2) + '"';
+  const output = JSON.stringify<JSON.Raw>(
+    JSON.Raw.from(replacement),
+    pair.first.data,
+  );
+  expect(changetype<usize>(output)).toBe(changetype<usize>(pair.first.data));
+  expect(pair.first.data).toBe(replacement);
+  expect(pair.second.data).toBe(text);
+
+  const reused = JSON.parse<CursorRawPair>(source);
+  JSON.parse<JSON.Raw>(replacement, reused.first);
+  expect(reused.first.data).toBe(replacement);
+  expect(reused.second.data).toBe(text);
+
+  // The second value retains the cached prefix and length but has a bad closer.
+  const closer = prefix.length + text.length - 1;
+  store<u16>(changetype<usize>(source) + ((<usize>closer) << 1), 93);
+  rejected = source;
+  expect((): void => {
+    JSON.parse<CursorRawPair>(rejected);
+  }).toThrow();
+});
+
+describe("Raw keys distinguish UTF-16 units from JSON whitespace and delimiters", () => {
+  const value =
+    '{\n\t"long\u0122\u015c\u0109key"\r : [true, null], "padding": "abcdefghijklmnopqrstuvwxyz"\n}';
+  expect(JSON.validate(value)).toBe(true);
+  expect(JSON.parse<JSON.Raw>(value).data).toBe(value);
+
+  expect(JSON.validate(value.replace("\u0109", "\t"))).toBe(false);
+  expect(JSON.validate(value.replace("\u0122", '"'))).toBe(false);
+  expect(JSON.validate(value.replace("\u015c", "\\"))).toBe(false);
+  expect(JSON.validate(value.replace("\r", "\u010d"))).toBe(false);
+});
+
+describe("Large Raw input checks compact sibling transitions", () => {
+  const first = '{"x":123,"y":456,"on":true}';
+  const second = '{"a":789,"b":123,"ok":false}';
+  const padding = ',"padding":"' + "a".repeat(2 * 1024 * 1024) + '"}';
+  const raw = '{"items":[' + first + "," + second + "]}";
+  const parsed = JSON.parse<Map<string, JSON.Raw>>('{"raw":' + raw + padding);
+  expect(parsed.get("raw").data).toBe(raw);
+
+  const spaced = '{\t"items":[ \ttrue,\n        false\r ]}';
+  const spacedResult = JSON.parse<Map<string, JSON.Raw>>(
+    '{"raw":' + spaced + padding,
+  );
+  expect(spacedResult.get("raw").data).toBe(spaced);
+
+  // Exercise the large object scanner after an opener, a comma, and a value.
+  const invalidWhitespace = [
+    spaced.replace("\t", "\u0109"),
+    spaced.replace("\n", "\u000b"),
+    spaced.replace("\r", "\u000c"),
+  ];
+  for (let i = 0; i < invalidWhitespace.length; ++i) {
+    rejected = '{"raw":' + invalidWhitespace[i] + padding;
+    expect((): void => {
+      JSON.parse<Map<string, JSON.Raw>>(rejected);
+    }).toThrow();
+  }
+
+  rejected = '{"raw":{"items":[' + first + "," + second + ",]}" + padding;
+  expect((): void => {
+    JSON.parse<Map<string, JSON.Raw>>(rejected);
+  }).toThrow();
+
+  const array = '[{"a":[],"b":{"":6000,"y":330}}]';
+  const arrayResult = JSON.parse<Map<string, JSON.Raw>>(
+    '{"raw":' + array + padding,
+  );
+  expect(arrayResult.get("raw").data).toBe(array);
+});
+
+describe("Strict reuse ignores syntactically valid unknown members", () => {
+  const result = JSON.parse<CursorRecord>(
+    '{"unknownNull":null,"unknownNumber":2,"unknownBoolean":false,"unknownString":"x","unknownArray":[1],"unknownObject":{"x":2},"count":4}',
+    reusedRecord,
+  );
+  expect(result.count).toBe(4);
 });
 
 describe("Strict reuse still rejects syntax before mutation", () => {

@@ -18,7 +18,7 @@ import {
   deserializeFloat_SIMD,
   deserializeFloatField_SIMD,
 } from "../simd/float";
-import { validateJSONNumberToken } from "../../util/validateJson";
+import { readCursorNumber } from "../cursor";
 
 export function deserializeFloat<T>(srcStart: usize, srcEnd: usize): T {
   if (JSON_MODE == JSONMode.SIMD) {
@@ -36,6 +36,8 @@ export function deserializeFloatField<T extends number>(
   dstObj: usize,
   dstOffset: usize = 0,
 ): usize {
+  if (JSON_STRICT)
+    return readCursorNumber<T>(srcStart, srcEnd, dstObj + dstOffset);
   let end: usize;
   if (JSON_MODE == JSONMode.SIMD) {
     end = deserializeFloatField_SIMD<T>(srcStart, srcEnd, dstObj, dstOffset);
@@ -44,6 +46,5 @@ export function deserializeFloatField<T extends number>(
   } else {
     end = deserializeFloatField_SWAR<T>(srcStart, srcEnd, dstObj, dstOffset);
   }
-  if (JSON_STRICT && !validateJSONNumberToken(srcStart, end)) return 0;
   return end;
 }

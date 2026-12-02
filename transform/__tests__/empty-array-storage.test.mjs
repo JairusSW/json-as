@@ -90,9 +90,11 @@ try {
             "native array retains its own header and buffer",
           );
         assert.equal(instance.exports.readNative(), 42);
+        // Warm strict cursor capability discovery before counting allocations.
+        if (strict === "true") assert.equal(instance.exports.parseEmpty(), 0);
         count = 0;
         assert.equal(instance.exports.parseEmpty(), 0);
-        if (runtime === "incremental" && strict === "false")
+        if (runtime === "incremental")
           assert.equal(
             count,
             3,

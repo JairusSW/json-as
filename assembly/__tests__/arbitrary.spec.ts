@@ -173,17 +173,19 @@ describe("Should deserialize arbitrary types", () => {
   expect(JSON.stringify(JSON.parse<JSON.Value>('{"x":1,"y":2,"z":3}'))).toBe(
     '{"x":1,"y":2,"z":3}',
   );
-  // JSON.Obj/JSON.Value are lazy by default: a nested composite that is never
-  // accessed is re-emitted from its original source bytes verbatim (no
-  // re-encoding), so `[1.0,2.0,...]` passes through unchanged rather than being
-  // canonicalized to `[1,2,...]`.
+  // Ordinary parsing retains the source spelling of an untouched lazy value.
+  // Strict parsing materializes the nested array through the checked reader.
   expect(
     JSON.stringify(
       JSON.parse<JSON.Value[]>(
         '["string",true,3.14,{"x":1,"y":2,"z":3},[1.0,2.0,3,true]]',
       ),
     ),
-  ).toBe('["string",true,3.14,{"x":1,"y":2,"z":3},[1.0,2.0,3,true]]');
+  ).toBe(
+    JSON_STRICT
+      ? '["string",true,3.14,{"x":1,"y":2,"z":3},[1,2,3,true]]'
+      : '["string",true,3.14,{"x":1,"y":2,"z":3},[1.0,2.0,3,true]]',
+  );
 
   let x = JSON.Box.fromValue<i32>(JSON.parse<JSON.Value>("null"));
   expect(x ? x.toString() : "null").toBe("null");

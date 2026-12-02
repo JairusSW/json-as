@@ -652,7 +652,7 @@ Here's a short list:
 
 **JSON_MODE** - Selects `NAIVE`, `SWAR`, or `SIMD`. Without an override, SIMD is selected when the compiler enables it; otherwise SWAR is used. SIMD requires `--enable simd`.
 
-**JSON_STRICT** (default: false) - Set to `true` when compiling for complete JSON syntax validation through the checked parser or validated fallback.
+**JSON_STRICT** (default: false) - Set to `true` when compiling for JSON syntax validation through the checked parser or validated fallback. Object members outside the target schema are syntax-checked and ignored. The parser validates the supplied string as decoded text. Decode byte input before passing it to `JSON.parse`.
 
 **JSON_DIAGNOSTICS** (default: true) - Swaps out `throw new Error` with `unreachable()` which makes wrong branch predictions essentially free if it predicts it will trap since `new Error` includes an allocation.
 
@@ -727,6 +727,11 @@ npm run bench:all -- --v8 --wavm
 npm run bench:runtimes
 npm run charts:build
 ```
+
+The runtime comparison runs all nine classic payloads, including each
+payload’s available minified and pretty deserialization cases.
+Use `BENCH_RUNTIME=wasmtime npm run bench:runtimes` to run the same
+payloads with Wasmtime alone.
 
 ## Debugging
 

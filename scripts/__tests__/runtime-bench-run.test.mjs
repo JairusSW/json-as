@@ -52,6 +52,7 @@ function fixture(t) {
     "scripts/lib/runtime-bench-run.mjs",
     "scripts/lib/runtime-version.mjs",
     "bench/runners/wago/go.mod",
+    "bench/simdjson/workloads.json",
   ]) {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     fs.copyFileSync(path.join(repo, file), path.join(root, file));
@@ -69,7 +70,9 @@ if [[ "\${FAIL_RUNTIME:-0}" == 1 ]]; then exit 42; fi
 wasm="\${!#}"
 name="\${wasm##*/}"
 name="\${name%%.*}"
-for suffix in pretty.deserialize min.deserialize min.serialize; do
+suffixes=(min.deserialize min.serialize)
+if [[ "$name" != fgo && "$name" != otfcc ]]; then suffixes+=(pretty.deserialize); fi
+for suffix in "\${suffixes[@]}"; do
   printf '__AS_BENCH_JSON__build/logs/as/naive/%s-%s.as.json\\t%s\\n' "$name" "$suffix" '${result}'
 done`;
   writeCommand("runtime-fixture", runner);
@@ -96,7 +99,9 @@ case "$*" in
 esac`,
   );
   const env = { ...process.env, PATH: bin, FIXTURE_ROOT: root };
+  delete env.JSON_STRICT;
   delete env.JSON_RUNTIME_RUN;
+  delete env.BENCH_RUNTIME;
   delete env.PUBLISH_REQUIRE_CLEAN;
   return {
     root,
@@ -136,10 +141,44 @@ ${f.runner}`,
   assert.equal(manifest.toolVersions.wazero, "wazero fixture 1.0");
 });
 
+test("Wasmtime-only runs capture every classic without building the Wago host", (t) => {
+  const f = fixture(t);
+  f.env.BENCH_RUNTIME = "wasmtime";
+  f.env.JSON_STRICT = "true";
+  f.writeCommand(
+    "go",
+    'if [[ "$1" == version ]]; then echo "go fixture"; exit 0; fi; exit 99',
+  );
+
+  f.run();
+  const { manifest, results } = readRuntimeRun(f.root);
+  assert.deepEqual(manifest.runtimes, ["wasmtime"]);
+  assert.equal(manifest.settings.strict, "true");
+  const { corpora } = JSON.parse(
+    fs.readFileSync(path.join(f.root, "bench/simdjson/workloads.json"), "utf8"),
+  );
+  assert.deepEqual(
+    Object.keys(results.wasmtime),
+    corpora.map(({ name }) => name),
+  );
+  const directory = path.join(
+    f.root,
+    "build/logs/runtimes/runs",
+    manifest.id,
+    "wasmtime",
+  );
+  const expected = corpora.flatMap(({ name, layouts }) => [
+    ...layouts.map((layout) => `${name}-${layout}.deserialize.json`),
+    `${name}-min.serialize.json`,
+  ]);
+  assert.deepEqual(fs.readdirSync(directory).sort(), expected.sort());
+});
+
 test("a fresh run omits an absent engine instead of reusing prior or legacy logs", (t) => {
   const f = fixture(t);
   f.run();
   const first = readRuntimeRun(f.root);
+  assert.equal(first.manifest.settings.strict, "default");
   assert.deepEqual(first.manifest.runtimes, ["wago", "wasmtime"]);
   const firstDir = path.join(
     f.root,
@@ -153,13 +192,19 @@ test("a fresh run omits an absent engine instead of reusing prior or legacy logs
     '{"mbps":999999,"bytes":4096}',
   );
   fs.unlinkSync(path.join(f.bin, "wasmtime"));
+  f.env.JSON_STRICT = "true";
   f.run();
   const second = readRuntimeRun(f.root);
+  assert.equal(second.manifest.settings.strict, "true");
+  assert.match(runtimeRunSubtitle(second.manifest), /NAIVE \(strict\)/);
   assert.notEqual(second.manifest.id, first.manifest.id);
   assert.deepEqual(second.manifest.runtimes, ["wago"]);
   assert.deepEqual(Object.keys(second.results), ["wago"]);
   assert.equal(second.results.wasmtime, undefined);
   assert.equal(second.results.wago.twitter.deserialize.mbps, 123);
+  assert.equal(Object.keys(second.results.wago).length, 9);
+  assert.equal(second.results.wago.otfcc.serialize.mbps, 123);
+  assert.equal(second.results.wago.fgo.deserialize.mbps, 123);
   assert.ok(
     fs.existsSync(path.join(firstDir, "wasmtime/twitter-min.deserialize.json")),
   );
@@ -367,7 +412,7 @@ export class ChartJSNodeCanvas {
       );
       assert.equal(config.data.datasets.length, 1);
       assert.equal(config.data.datasets[0].label, "Wago");
-      assert.deepEqual(config.data.datasets[0].data, [123, 123, 123]);
+      assert.deepEqual(config.data.datasets[0].data, Array(9).fill(123));
       assert.equal(
         config.options.plugins.subtitle.text,
         `${selected.manifest.startedAt.slice(0, 10)} • v1.6.2 • 1 runtime • ${selected.manifest.source.branch}${selected.manifest.source.dirty ? " (dirty)" : ""} • ${hardwareModel(selected.manifest.host)}`,

@@ -5,11 +5,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) 2026 Jairus Tanaka
 
-// Scalar RFC 8259 syntax validator used by strict builds. It keeps an explicit
-// container-state stack so hostile nesting is rejected without recursing
-// through the Wasm call stack. This is intentionally a cold correctness pass:
-// optimized backends retain their existing scanners, and the compile-time
-// JSON_STRICT guard removes this pass entirely from normal builds.
+// Independent scalar RFC 8259 syntax validator used as a reference by tests
+// and benchmarks. Its explicit stack bounds nesting without Wasm recursion.
+// Public JSON.validate and the strict parser use the checked cursor instead.
 
 const ARRAY_FIRST_OR_END: u8 = 0;
 const ARRAY_VALUE: u8 = 1;
@@ -23,10 +21,8 @@ const OBJECT_COMMA_OR_END: u8 = 7;
 // limit below typical Wasm shadow-stack exhaustion while accepting practical
 // documents and reporting excessive nesting as a normal parse error.
 const MAX_JSON_DEPTH: i32 = 256;
-// Validation completes before target-specific parsing begins, so a single
-// fixed scratch stack is sufficient and avoids allocating a managed Array for
-// every strict parse. The public parser is already synchronous; a custom
-// deserializer can only start a nested parse after this pass has returned.
+// The reference validator is synchronous and invokes no user code. Reuse
+// one scratch stack across calls to avoid allocating it for each validation.
 // @ts-expect-error: decorator is valid for module-level scratch storage
 @lazy const JSON_STATE_STACK = new StaticArray<u8>(MAX_JSON_DEPTH);
 let jsonStateDepth: i32 = 0;
@@ -331,33 +327,6 @@ function scanJSONValue(ptr: usize, end: usize): usize {
   if (code == 0x66) return scanLiteral(ptr, end, 0x66, 0x61, 0x6c, 0x73, 0x65); // false
   if (code == 0x6e) return scanLiteral(ptr, end, 0x6e, 0x75, 0x6c, 0x6c); // null
   return scanJSONNumber(ptr, end);
-}
-
-// JSONTestSuite's implementation-defined UTF-16-without-BOM fixtures arrive
-// in an AssemblyScript string as alternating byte-valued code units. Recover
-// the intended UTF-16 code units before validating or dispatching them.
-export function normalizeJSONEncoding(data: string): string {
-  const length = data.length;
-  if (length < 4) return data;
-
-  let byteIndex = -1;
-  if (data.charCodeAt(0) == 0) {
-    byteIndex = 0; // UTF-16BE bytes: NUL, code unit, NUL, code unit, ...
-  } else if (data.charCodeAt(1) == 0) {
-    byteIndex = 1; // UTF-16LE bytes: code unit, NUL, code unit, NUL, ...
-  } else {
-    return data;
-  }
-
-  for (let i = byteIndex; i < length; i += 2) {
-    if (data.charCodeAt(i) != 0) return data;
-  }
-
-  let out = "";
-  const codeIndex = byteIndex ^ 1;
-  for (let i = codeIndex; i < length; i += 2)
-    out += String.fromCharCode(data.charCodeAt(i));
-  return out;
 }
 
 export function validateJSON(data: string): bool {

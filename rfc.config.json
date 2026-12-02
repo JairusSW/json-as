@@ -68,7 +68,7 @@
   },
   "runOptions": {
     "runtime": {
-      "cmd": "node ./scripts/run-as-test-wasi.mjs <file>"
+      "cmd": "wasmtime <file>"
     }
   },
   "modes": {

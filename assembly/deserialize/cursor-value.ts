@@ -17,6 +17,13 @@ import { getParseSrc } from "./naive/object";
 import { deserializeFloatArrayBody } from "./swar/array/float";
 import { cursorLink } from "./parseMode";
 import {
+  allocateCopiedString,
+  allocateObject,
+  canAllocateCopiedString,
+} from "../util/runtime";
+import { newEmptyArray } from "../util/emptyArray";
+import { appendNativeArray, newNativeArray } from "../util/nativeArray";
+import {
   MAX_CURSOR_DEPTH,
   readCursorString,
   scanCursorString,
@@ -24,6 +31,8 @@ import {
   readCursorLiteral,
   skipCursorWhitespace,
   skipCheckedValue,
+  skipCheckedRawValue,
+  skipCheckedOwnedRaw,
 } from "./cursor";
 
 export class CursorSlot<T> {
@@ -237,7 +246,7 @@ export function readCursorValue<T, P = i32>(
     if (isDefined(type.__DESERIALIZE_CURSOR)) {
       if (depth >= MAX_CURSOR_DEPTH) return 0;
       const obj = changetype<nonnull<T>>(
-        __new(offsetof<nonnull<T>>(), idof<nonnull<T>>()),
+        allocateObject(offsetof<nonnull<T>>(), idof<nonnull<T>>()),
       );
       initializeCursorObject(obj);
       const next = isReference<P>()
@@ -299,11 +308,13 @@ export function readCursorValue<T, P = i32>(
     }
     if (type instanceof Array) {
       if (depth >= MAX_CURSOR_DEPTH || load<u16>(start) != 91) return 0;
-      if (JSON_MODE != JSONMode.NAIVE && isFloat<valueof<T>>()) {
-        // Array literals reserve their actual size; the constructor reserves
-        // eight elements. Expose two ordinary slots for the pair reader and
-        // let the existing runtime growth path handle longer arrays.
-        const out: Array<valueof<T>> = [<valueof<T>>0, <valueof<T>>0];
+      if (isFloat<valueof<T>>()) {
+        // The checked reader exposes two slots on entry. Reserve exactly that
+        // much capacity on the native allocation path.
+        const out: Array<valueof<T>> =
+          ASC_RUNTIME == Runtime.Incremental && sizeof<usize>() == 4
+            ? newNativeArray<Array<valueof<T>>>(2)
+            : [<valueof<T>>0, <valueof<T>>0];
         const next = deserializeFloatArrayBody<nonnull<T>>(
           start,
           end,
@@ -318,35 +329,78 @@ export function readCursorValue<T, P = i32>(
       let ptr = skipCursorWhitespace(start + 2, end);
       if (ptr >= end) return 0;
       if (load<u16>(ptr) == 93) {
-        // An empty literal has no speculative element capacity. It remains an
-        // ordinary independently owned array and grows through the runtime.
-        const empty: Array<valueof<T>> = [];
+        const empty = newEmptyArray<Array<valueof<T>>>();
         store<usize>(field, changetype<usize>(empty));
         cursorLink(dst, changetype<usize>(empty), false);
         return ptr + 2;
       }
-      const out = new Array<valueof<T>>();
+      let capacity: usize = 8;
+      if (
+        (JSON_MODE == JSONMode.SIMD || JSON_MODE == JSONMode.SWAR) &&
+        isManaged<valueof<T>>() &&
+        !isNullable<valueof<T>>()
+      ) {
+        const type = changetype<nonnull<valueof<T>>>(0);
+        // @ts-expect-error: transform-generated checked cursor method
+        if (isDefined(type.__DESERIALIZE_CURSOR)) capacity = 16;
+      }
+      const out = newNativeArray<Array<valueof<T>>>(capacity);
       const owner = changetype<usize>(out);
       let index = 0;
       while (ptr < end) {
-        // Publish a zero slot before child allocations can collect. The array
-        // owns references stored in its backing buffer, as in Array.__set.
-        // Fresh arrays append exactly once per iteration. Publish the zero
-        // slot through normal geometric growth without testing for reuse.
-        if (isManaged<valueof<T>>() || isReference<valueof<T>>()) {
-          out.push(changetype<valueof<T>>(0));
-        } else {
-          out.push(<valueof<T>>0);
+        let appended = false;
+        if (isArray<valueof<T>>() && !isNullable<valueof<T>>()) {
+          if (isFloat<valueof<valueof<T>>>()) {
+            if (depth + 1 >= MAX_CURSOR_DEPTH || load<u16>(ptr) != 91) return 0;
+            const value: Array<valueof<valueof<T>>> =
+              ASC_RUNTIME == Runtime.Incremental && sizeof<usize>() == 4
+                ? newNativeArray<Array<valueof<valueof<T>>>>(2)
+                : [<valueof<valueof<T>>>0, <valueof<valueof<T>>>0];
+            const child = changetype<valueof<T>>(value);
+            ptr = deserializeFloatArrayBody<valueof<T>>(ptr, end, child, true);
+            if (!ptr) return 0;
+            appendNativeArray(out, child);
+            appended = true;
+          }
         }
-        const element = out.dataStart + <usize>index * sizeof<valueof<T>>();
-        ptr = readCursorValue<valueof<T>>(
-          ptr,
-          end,
-          owner,
-          element - owner,
-          depth + 1,
-        );
-        if (!ptr) return 0;
+        if (isManaged<valueof<T>>() && !isNullable<valueof<T>>()) {
+          const type = changetype<nonnull<valueof<T>>>(0);
+          // @ts-expect-error: transform-generated checked cursor method
+          if (isDefined(type.__DESERIALIZE_CURSOR)) {
+            if (depth + 1 >= MAX_CURSOR_DEPTH) return 0;
+            const value = changetype<nonnull<valueof<T>>>(
+              allocateObject(
+                offsetof<nonnull<valueof<T>>>(),
+                idof<nonnull<valueof<T>>>(),
+              ),
+            );
+            initializeCursorObject(value);
+            ptr = value.__DESERIALIZE_CURSOR(ptr, end, value, depth + 1);
+            if (!ptr) return 0;
+            appendNativeArray(out, value, JSON_MODE == JSONMode.NAIVE);
+            appended = true;
+          }
+        }
+        if (!appended) {
+          // Publish a zero slot before child allocations can collect. The array
+          // owns references stored in its backing buffer, as in Array.__set.
+          // Fresh arrays append exactly once per iteration. Publish the zero
+          // slot through normal geometric growth without testing for reuse.
+          if (isManaged<valueof<T>>() || isReference<valueof<T>>()) {
+            appendNativeArray(out, changetype<valueof<T>>(0));
+          } else {
+            appendNativeArray(out, <valueof<T>>0);
+          }
+          const element = out.dataStart + <usize>index * sizeof<valueof<T>>();
+          ptr = readCursorValue<valueof<T>>(
+            ptr,
+            end,
+            owner,
+            element - owner,
+            depth + 1,
+          );
+          if (!ptr) return 0;
+        }
         index++;
         ptr = skipCursorWhitespace(ptr, end);
         if (ptr >= end) return 0;
@@ -369,9 +423,33 @@ export function readCursorValue<T, P = i32>(
       return readDynamic<T>(start, end, dst, offset, depth);
     }
     if (type instanceof JSON.Raw) {
-      const next = skipCheckedValue(start, end, depth);
+      const next =
+        JSON_STRICT &&
+        (JSON_MODE == JSONMode.SIMD ||
+          (ASC_FEATURE_SIMD && JSON_MODE == JSONMode.SWAR))
+          ? skipCheckedOwnedRaw(start, end, depth)
+          : skipCheckedRawValue(start, end, depth);
       if (!next) return 0;
-      const value = JSON.Raw.from(JSON.Util.ptrToStr(start, next));
+      const data =
+        canAllocateCopiedString() && !isDefined(ASC_RTRACE)
+          ? changetype<string>(allocateCopiedString(start, next - start))
+          : JSON.Util.ptrToStr(start, next);
+      let value: JSON.Raw;
+      if (
+        JSON_STRICT &&
+        !isDefined(ASC_RTRACE) &&
+        (JSON_MODE == JSONMode.SIMD ||
+          (ASC_FEATURE_SIMD && JSON_MODE == JSONMode.SWAR))
+      ) {
+        value = changetype<JSON.Raw>(
+          allocateObject(offsetof<JSON.Raw>(), idof<JSON.Raw>()),
+        );
+        const raw = changetype<usize>(value);
+        store<usize>(raw, changetype<usize>(data), offsetof<JSON.Raw>("data"));
+        cursorLink(raw, changetype<usize>(data), false);
+      } else {
+        value = JSON.Raw.from(data);
+      }
       store<usize>(field, changetype<usize>(value));
       cursorLink(dst, changetype<usize>(value), false);
       return next;

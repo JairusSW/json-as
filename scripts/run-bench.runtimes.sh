@@ -40,11 +40,23 @@ mkdir -p "$WASM_DIR"
 # Common NAIVE-mode feature set. Each timed run uses the same number of
 # frames, with untimed full GC between frames on every runtime.
 BENCH_FRAMES="${BENCH_FRAMES:-40}"
+BENCH_RUNTIME="${BENCH_RUNTIME:-all}"
+case "$BENCH_RUNTIME" in
+  all) ;;
+  wasmtime)
+    if ! command -v wasmtime >/dev/null 2>&1; then
+      echo "BENCH_RUNTIME=wasmtime requires wasmtime on PATH" >&2
+      exit 1
+    fi
+    ;;
+  *)
+    echo "BENCH_RUNTIME must be all or wasmtime" >&2
+    exit 1
+    ;;
+esac
 # Match asconfig's intentional inlining/type-export exceptions; AS201 stays on.
 COMMON_FLAGS=(--disableWarning 217 --disableWarning 228 --disableWarning 235 -O3 --noAssert --uncheckedBehavior always --runtime incremental
   --disable nontrapping-f2i --disable bulk-memory --use "BENCH_FRAMES=$BENCH_FRAMES")
-
-PAYLOADS=("twitter" "citm_catalog" "canada")
 
 # Every attempt owns a fresh directory, including when an optional engine is
 # absent. Publish only a fully validated run, never old files in a shared dir.
@@ -52,20 +64,24 @@ RUN_HELPER="scripts/lib/runtime-bench-run.mjs"
 RUN_ID="$(node "$RUN_HELPER" start "$BENCH_FRAMES" "${COMMON_FLAGS[@]}")"
 LOG_DIR="build/logs/runtimes/runs/$RUN_ID"
 trap 'status=$?; if [[ "$status" != 0 ]]; then node "$RUN_HELPER" failed "$RUN_ID" || true; fi' EXIT
+PAYLOADS="$(node "$RUN_HELPER" payloads "$RUN_ID")"
 echo "==> runtime run $RUN_ID"
 
 has() { command -v "$1" >/dev/null 2>&1; }
 
 # Build the Wago WASI host without changing local/global CLI plugins.
 WAGO_HOST="$ROOT_DIR/$WASM_DIR/wago-run"
-echo "==> building wago-run (pinned Wago + WASI dependencies)"
-(cd bench/runners/wago && GOWORK=off go build -mod=readonly -o "$WAGO_HOST" .)
+if [[ "$BENCH_RUNTIME" == all ]]; then
+  echo "==> building wago-run (pinned Wago + WASI dependencies)"
+  (cd bench/runners/wago && GOWORK=off go build -mod=readonly -o "$WAGO_HOST" .)
+fi
 
 # Captures a runner's stdout: each __AS_BENCH_JSON__<path>\t<json> line is written
 # to this run's <runtime>/<suite>.<type>.json (suite/type come from the
 # bench's own path; the .as.json/.wavm.json suffix is stripped).
 capture() {
   local runtime="$1"
+  local expected="$2"
   mkdir -p "$LOG_DIR/$runtime"
   local count=0
   while IFS= read -r line; do
@@ -79,15 +95,15 @@ capture() {
     printf '%s' "$json" >"$LOG_DIR/$runtime/$base.json"
     count=$((count + 1))
   done
-  if [[ "$count" != 3 ]]; then
-    echo "Expected 3 results for $runtime, received $count" >&2
+  if [[ "$count" != "$expected" ]]; then
+    echo "Expected $expected results for $runtime, received $count" >&2
     return 1
   fi
   echo "    $runtime: $count result(s)"
 }
 
 
-for name in "${PAYLOADS[@]}"; do
+while read -r name expected <&3; do
   classic="assembly/__benches__/classic/$name.bench.ts"
   echo "==> $name"
 
@@ -96,22 +112,24 @@ for name in "${PAYLOADS[@]}"; do
     wasi_wasm="$WASM_DIR/$name.wasi.wasm"
     JSON_AS_LIBRARY_SOURCE=assembly/index JSON_MODE=NAIVE npx asc "$classic" --transform ./transform -o "$wasi_wasm" \
       "${COMMON_FLAGS[@]}" --use AS_BENCH_RUNTIME_WAVM=1 --config "$WASI_SHIM_CONFIG" --enable sign-extension
-    "$WAGO_HOST" "$wasi_wasm" | capture wago
-    has wasmtime && wasmtime run --dir . "$wasi_wasm" 2>/dev/null | capture wasmtime
-    has wavm && wavm run --mount-root "$ROOT_DIR" --abi=wasi --enable sign-extension "$wasi_wasm" 2>/dev/null | capture wavm
-    has wazero && wazero run -mount ".:/" "$wasi_wasm" 2>/dev/null | capture wazero
+    has wasmtime && wasmtime run --dir . "$wasi_wasm" 2>/dev/null | capture wasmtime "$expected"
+    if [[ "$BENCH_RUNTIME" == all ]]; then
+      "$WAGO_HOST" "$wasi_wasm" | capture wago "$expected"
+      has wavm && wavm run --mount-root "$ROOT_DIR" --abi=wasi --enable sign-extension "$wasi_wasm" 2>/dev/null | capture wavm "$expected"
+      has wazero && wazero run -mount ".:/" "$wasi_wasm" 2>/dev/null | capture wazero "$expected"
+    fi
   fi
 
   # --- env build: v8 / bun -----------------------------------------------
-  if has v8 || has bun; then
+  if [[ "$BENCH_RUNTIME" == all ]] && { has v8 || has bun; }; then
     env_wasm="$WASM_DIR/$name.env.wasm"
     JSON_AS_LIBRARY_SOURCE=assembly/index JSON_MODE=NAIVE npx asc "$classic" --transform ./transform -o "$env_wasm" \
       "${COMMON_FLAGS[@]}" --exportStart start --exportRuntime
-    has v8 && v8 --module "$ENV_RUNNER" -- "$env_wasm" 2>/dev/null | capture v8
-    has bun && bun "$ENV_RUNNER" "$env_wasm" 2>/dev/null | capture bun
+    has v8 && v8 --module "$ENV_RUNNER" -- "$env_wasm" 2>/dev/null | capture v8 "$expected"
+    has bun && bun "$ENV_RUNNER" "$env_wasm" 2>/dev/null | capture bun "$expected"
   fi
 
-done
+done 3<<< "$PAYLOADS"
 
 node "$RUN_HELPER" complete "$RUN_ID"
 echo "Finished cross-runtime benchmarks -> $LOG_DIR/<runtime>/<suite>.<type>.json"

@@ -68,11 +68,17 @@ const RUNTIMES: { key: string; label: string; bg: string; border: string }[] = [
   },
 ];
 
-const DATASETS: { key: string; label: string }[] = [
-  { key: "twitter", label: "Twitter" },
-  { key: "citm_catalog", label: "CITM" },
-  { key: "canada", label: "Canada" },
-];
+const DATASET_LABELS: Record<string, string> = {
+  canada: "Canada",
+  twitter: "Twitter",
+  citm_catalog: "CITM",
+  github_events: "GitHub Events",
+  poet: "Poet",
+  "gsoc-2018": "GSoC 2018",
+  lottie: "Lottie",
+  otfcc: "OTFCC",
+  fgo: "FGO",
+};
 
 const TITLES: Record<BenchKind, string> = {
   deserialize: "Deserialization throughput across WebAssembly runtimes",
@@ -128,7 +134,8 @@ for (const kind of [selectedKind] as BenchKind[]) {
   const payloadLabels: Record<string, string> = {};
   let present = 0;
 
-  for (const { key, label } of DATASETS) {
+  for (const key of Object.keys(results[manifest.runtimes[0]])) {
+    const label = DATASET_LABELS[key] ?? key;
     const row = runtimes.map((rt) => results[rt.key][key][kind] as BenchResult);
     if (row.some((r) => r.mbps > 0)) present++;
     chartData[key] = row;
@@ -158,6 +165,7 @@ for (const kind of [selectedKind] as BenchKind[]) {
     });
 
   const out = `./build/charts/runtimes-${kind}`;
-  generateChart(makeConfig(), `${out}.svg`);
-  generateChart(makeConfig(), `${out}.png`);
+  const dimensions = present > 3 ? { width: 1750, height: 680 } : undefined;
+  generateChart(makeConfig(), `${out}.svg`, dimensions);
+  generateChart(makeConfig(), `${out}.png`, dimensions);
 }

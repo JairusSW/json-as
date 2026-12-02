@@ -23,7 +23,6 @@ import {
   deserializeStringField_SWAR,
   deserializeStringFieldTrusted_SWAR,
 } from "../swar/string";
-import { validateJSONStringToken } from "../../util/validateJson";
 
 export function deserializeString(srcStart: usize, srcEnd: usize): string {
   // Whole-value decoders require quote-inclusive bounds. Reject malformed
@@ -59,7 +58,6 @@ export function deserializeStringField<T extends string | null>(
   } else {
     end = deserializeStringField_SWAR<T>(srcStart, srcEnd, dstObj, dstOffset);
   }
-  if (JSON_STRICT && !validateJSONStringToken(srcStart, end)) return 0;
   return end;
 }
 
@@ -92,6 +90,5 @@ export function deserializeStringFieldTrusted(
       dstOffset,
     );
   }
-  if (JSON_STRICT && !validateJSONStringToken(payloadStart - 2, end)) return 0;
   return end;
 }

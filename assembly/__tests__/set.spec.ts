@@ -337,7 +337,9 @@ describe("Extended regression coverage - nested and escaped payloads", () => {
 describe("Should round-trip raw sets with whitespace through JSON.parse", () => {
   const rawSet = JSON.parse<Set<JSON.Raw>>('[ {"a":1} , [2,3] , "x" , false ]');
   expect(rawSet.size).toBe(4);
-  expect(JSON.stringify(rawSet)).toBe('[{"a":1},[2,3],"x",false ]');
+  expect(JSON.stringify(rawSet)).toBe(
+    JSON_STRICT ? '[{"a":1},[2,3],"x",false]' : '[{"a":1},[2,3],"x",false ]',
+  );
 });
 
 // ─── Set serialization edge cases ────────────────────────────────────────────

@@ -51,6 +51,7 @@ export function nativeArrayLength<T>(ptr: usize): i32 {
 export function appendNativeArray<T extends unknown[]>(
   out: T,
   item: valueof<T>,
+  fixedFirstGrowth: bool = false,
 ): void {
   const ptr = changetype<usize>(out);
   // Use base-layout fields even when the instance is a subclass. Its public
@@ -64,11 +65,41 @@ export function appendNativeArray<T extends unknown[]>(
     store<valueof<T>>(data + ((<usize>index) << shift), item);
     if (isManaged<valueof<T>>()) linkObject(ptr, changetype<usize>(item), true);
     store<i32>(ptr, index + 1, offsetof<Array<valueof<T>>>("length_"));
+  } else if (
+    fixedFirstGrowth &&
+    ASC_RUNTIME == 2 &&
+    sizeof<usize>() == 4 &&
+    isManaged<valueof<T>>() &&
+    index == 8 &&
+    capacity == 8
+  ) {
+    appendNinthGeneratedObject(out, item);
   } else {
     // The ordinary base setter retains growth, overflow checks, zeroing and
     // buffer/root barriers. Keep both managed arguments alive through it.
     changetype<Array<valueof<T>>>(out)[index] = item;
   }
+}
+
+// The parser owns this fresh eight-slot wasm32 reference array.
+@noinline
+function appendNinthGeneratedObject<T extends unknown[]>(
+  out: T,
+  item: valueof<T>,
+): void {
+  const buffer = changetype<ArrayBuffer>(
+    allocateObject(64, idof<ArrayBuffer>()),
+  );
+  const ptr = changetype<usize>(out);
+  const data = changetype<usize>(buffer);
+  memory.copy(data, out.dataStart, 32);
+  store<valueof<T>>(data + 32, item);
+  store<usize>(ptr, data, offsetof<ArrayBufferView>("buffer"));
+  store<usize>(ptr, data, offsetof<ArrayBufferView>("dataStart"));
+  store<u32>(ptr, 64, offsetof<ArrayBufferView>("byteLength"));
+  store<i32>(ptr, 9, offsetof<Array<valueof<T>>>("length_"));
+  linkObject(ptr, data, false);
+  if (isManaged<valueof<T>>()) linkObject(ptr, changetype<usize>(item), true);
 }
 
 /**

@@ -5,8 +5,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) 2026 Jairus Tanaka
 
-import { validateCursor } from "../../deserialize/cursor";
-import { normalizeJSONEncoding } from "../../util/validateJson";
 import { JSON } from "../..";
 import { expect } from "as-test";
 
@@ -74,27 +72,6 @@ function expectReject<T>(data: string): void {
   }).toThrow();
 }
 
-// Mirrors the public strict parser's implementation-defined UTF-16 recovery so
-// a normalized fixture can be embedded in an object/array envelope without the
-// envelope itself hiding the alternating code-unit pattern.
-function normalizeFixture(data: string): string {
-  const length = data.length;
-  if (length < 4) return data;
-
-  let byteIndex = -1;
-  if (data.charCodeAt(0) == 0) byteIndex = 0;
-  else if (data.charCodeAt(1) == 0) byteIndex = 1;
-  else return data;
-
-  for (let i = byteIndex; i < length; i += 2)
-    if (data.charCodeAt(i) != 0) return data;
-
-  let out = "";
-  for (let i = byteIndex ^ 1; i < length; i += 2)
-    out += String.fromCharCode(data.charCodeAt(i));
-  return out;
-}
-
 function expectLazyEnvelope(data: string): void {
   const parsed = JSON.parse<RFCLazyEnvelope>(data);
   // Force materialization; merely constructing the lazy owner only tests its
@@ -107,7 +84,7 @@ function expectLazyEnvelope(data: string): void {
  * target. Neither a checked cursor nor a prevalidated fallback may accept it.
  */
 export function expectRejectEveryTarget(data: string): void {
-  expect(validateCursor(normalizeJSONEncoding(data))).toBe(false);
+  expect(JSON.validate(data)).toBe(false);
   expectReject<bool>(data);
   expectReject<i8>(data);
   expectReject<u8>(data);
@@ -190,7 +167,7 @@ export function expectAcceptEveryCompatibleTarget(
   data: string,
   flags: u32,
 ): void {
-  expect(validateCursor(normalizeJSONEncoding(data))).toBe(true);
+  expect(JSON.validate(data)).toBe(true);
   // Universal exact-value targets.
   expectAccept<JSON.Raw>(data);
   expectAccept<JSON.Value>(data);
@@ -199,9 +176,8 @@ export function expectAcceptEveryCompatibleTarget(
   // Universal composite targets receive the exact RFC value inside the
   // smallest compatible envelope. This exercises their real element/field
   // deserializers while preserving the fixture bytes as a complete JSON value.
-  const value = normalizeFixture(data);
-  const objectEnvelope = '{"value":' + value + "}";
-  const arrayEnvelope = "[" + value + "]";
+  const objectEnvelope = '{"value":' + data + "}";
+  const arrayEnvelope = "[" + data + "]";
   const structArrayEnvelope = "[" + objectEnvelope + "]";
   expectAccept<JSON.Obj>(objectEnvelope);
   expectAccept<Map<string, JSON.Raw>>(objectEnvelope);

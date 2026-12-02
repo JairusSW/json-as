@@ -271,6 +271,13 @@ export function deserializeString_SIMD(srcStart: usize, srcEnd: usize): string {
 //     inputs. This dominates both alternatives: stream-cheap on dense escapes,
 
 // gain. The hot no-escape scan + writeStringToField stay inline in the caller.
+@inline
+function stringFieldEvents(block: v128): i32 {
+  let events = v128.or(i16x8.eq(block, SPLAT_5C), i16x8.eq(block, SPLAT_22));
+  if (JSON_STRICT) events = v128.or(events, i16x8.lt_u(block, i16x8.splat(32)));
+  return i16x8.bitmask(events);
+}
+
 function deserializeEscapedStringField_SIMD(
   payloadStart: usize,
   escapeStart: usize,
@@ -297,9 +304,7 @@ function deserializeEscapedStringField_SIMD(
       scratchEnd = bs.buffer + bs.bufferSize - 16;
     }
     const block = load<v128>(srcStart);
-    const mask = i16x8.bitmask(
-      v128.or(i16x8.eq(block, SPLAT_5C), i16x8.eq(block, SPLAT_22)),
-    );
+    const mask = stringFieldEvents(block);
     if (mask == 0) {
       // Stream the first clean block cheaply.
       store<v128>(bs.offset, block);
@@ -308,21 +313,12 @@ function deserializeEscapedStringField_SIMD(
       // If the clean run continues, bulk-copy the remainder in one shot.
       if (srcStart <= srcEnd16) {
         const b2 = load<v128>(srcStart);
-        if (
-          i16x8.bitmask(
-            v128.or(i16x8.eq(b2, SPLAT_5C), i16x8.eq(b2, SPLAT_22)),
-          ) == 0
-        ) {
+        if (stringFieldEvents(b2) == 0) {
           const runStart = srcStart;
           srcStart += 16;
           while (srcStart <= srcEnd16) {
             const b3 = load<v128>(srcStart);
-            if (
-              i16x8.bitmask(
-                v128.or(i16x8.eq(b3, SPLAT_5C), i16x8.eq(b3, SPLAT_22)),
-              ) != 0
-            )
-              break;
+            if (stringFieldEvents(b3) != 0) break;
             srcStart += 16;
           }
           const runLen = <u32>(srcStart - runStart);
@@ -353,7 +349,7 @@ function deserializeEscapedStringField_SIMD(
       return srcIdx + 2;
     }
 
-    if (!isValidStringEscape(srcIdx, srcEnd)) {
+    if ((JSON_STRICT && char < 32) || !isValidStringEscape(srcIdx, srcEnd)) {
       bs.offset = bs.buffer;
       markProductionParseError();
       return 0;
@@ -382,6 +378,10 @@ function deserializeEscapedStringField_SIMD(
       );
       bs.offset = bs.buffer;
       return srcStart + 2;
+    }
+    if (JSON_STRICT && char < 32) {
+      bs.offset = bs.buffer;
+      return 0;
     }
     if (char != BACK_SLASH) {
       store<u16>(bs.offset, char);
@@ -447,9 +447,7 @@ export function deserializeStringFieldTrusted_SIMD(
 
   while (srcStart <= srcEnd16) {
     const block = load<v128>(srcStart);
-    const mask = i16x8.bitmask(
-      v128.or(i16x8.eq(block, SPLAT_5C), i16x8.eq(block, SPLAT_22)),
-    );
+    const mask = stringFieldEvents(block);
     if (mask == 0) {
       srcStart += 16;
       continue;
@@ -468,6 +466,7 @@ export function deserializeStringFieldTrusted_SIMD(
       recordStringFieldTrace(dstFieldPtr, payloadStart, next);
       return next;
     }
+    if (JSON_STRICT && char < 32) return 0;
     // backslash → vectorized escaped scan (no more SWAR fallback)
     const next = deserializeEscapedStringField_SIMD(
       payloadStart,
@@ -491,6 +490,7 @@ export function deserializeStringFieldTrusted_SIMD(
       recordStringFieldTrace(dstFieldPtr, payloadStart, next);
       return next;
     }
+    if (JSON_STRICT && char < 32) return 0;
     if (char == BACK_SLASH) {
       const next = deserializeEscapedStringField_SIMD(
         payloadStart,

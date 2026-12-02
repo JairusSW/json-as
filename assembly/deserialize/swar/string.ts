@@ -272,6 +272,19 @@ function writeStringToField(
 //     to one bulk memory.copy for the remainder.
 // SWAR masks carry high-byte false positives, so each hit is confirmed
 // scalarly before acting.
+@inline
+function stringFieldEvents(block: u64): u64 {
+  let mask = backslash_or_quote_mask(block);
+  if (JSON_STRICT) {
+    // Subtract in independent UTF-16 lanes. Keep only actual controls,
+    // then align their marker bits with the quote/backslash candidate mask.
+    const high: u64 = 0x8000_8000_8000_8000;
+    const control = ~(((block | high) - 0x0020_0020_0020_0020) | block) & high;
+    mask |= control >> 8;
+  }
+  return mask;
+}
+
 function deserializeEscapedStringField_SWAR(
   payloadStart: usize,
   escapeStart: usize,
@@ -300,20 +313,17 @@ function deserializeEscapedStringField_SWAR(
       scratchEnd = bs.buffer + bs.bufferSize - 8;
     }
     const block = load<u64>(srcStart);
-    let mask = backslash_or_quote_mask(block);
+    let mask = stringFieldEvents(block);
     if (mask == 0) {
       store<u64>(bs.offset, block);
       bs.offset += 8;
       srcStart += 8;
-      if (
-        srcStart <= srcEnd8 &&
-        backslash_or_quote_mask(load<u64>(srcStart)) == 0
-      ) {
+      if (srcStart <= srcEnd8 && stringFieldEvents(load<u64>(srcStart)) == 0) {
         const runStart = srcStart;
         srcStart += 8;
         while (
           srcStart <= srcEnd8 &&
-          backslash_or_quote_mask(load<u64>(srcStart)) == 0
+          stringFieldEvents(load<u64>(srcStart)) == 0
         ) {
           srcStart += 8;
         }
@@ -336,6 +346,10 @@ function deserializeEscapedStringField_SWAR(
       mask &= mask - 1;
       const srcIdx = srcStart + laneIdx;
       const char = load<u16>(srcIdx);
+      if (JSON_STRICT && char < 32) {
+        bs.offset = bs.buffer;
+        return 0;
+      }
       if (char != QUOTE && char != BACK_SLASH) continue; // false positive
       bs.offset += laneIdx;
       if (char == QUOTE) {
@@ -379,6 +393,10 @@ function deserializeEscapedStringField_SWAR(
       writeStringToField(dstFieldPtr, bs.buffer, <u32>(bs.offset - bs.buffer));
       bs.offset = bs.buffer;
       return srcStart + 2;
+    }
+    if (JSON_STRICT && char < 32) {
+      bs.offset = bs.buffer;
+      return 0;
     }
     if (char != BACK_SLASH) {
       store<u16>(bs.offset, char);
@@ -445,12 +463,12 @@ export function deserializeStringFieldTrusted_SWAR(
       // Test the first word before loading the second: short values and keys
       // close (or escape) within the first 8 bytes, so this skips the second
       // load on the common case while still skipping 16 bytes when both clean.
-      const firstMask = backslash_or_quote_mask(load<u64>(srcStart));
+      const firstMask = stringFieldEvents(load<u64>(srcStart));
       if (firstMask != 0) {
         pendingMask = firstMask;
         break;
       }
-      const secondMask = backslash_or_quote_mask(load<u64>(srcStart, 8));
+      const secondMask = stringFieldEvents(load<u64>(srcStart, 8));
       if (secondMask != 0) {
         srcStart += 8;
         pendingMask = secondMask;
@@ -463,7 +481,7 @@ export function deserializeStringFieldTrusted_SWAR(
   const srcEnd8 = srcEnd - 8;
   while (srcStart <= srcEnd8) {
     let mask = pendingMask;
-    if (mask == 0) mask = backslash_or_quote_mask(load<u64>(srcStart));
+    if (mask == 0) mask = stringFieldEvents(load<u64>(srcStart));
     pendingMask = 0;
     if (mask === 0) {
       srcStart += 8;
@@ -483,6 +501,7 @@ export function deserializeStringFieldTrusted_SWAR(
         );
         return srcIdx + 2;
       }
+      if (JSON_STRICT && char < 32) return 0;
       if (char != BACK_SLASH) continue;
       return deserializeEscapedStringField_SWAR(
         payloadStart,
@@ -505,6 +524,7 @@ export function deserializeStringFieldTrusted_SWAR(
       );
       return srcStart + 2;
     }
+    if (JSON_STRICT && char < 32) return 0;
     if (char == BACK_SLASH) {
       return deserializeEscapedStringField_SWAR(
         payloadStart,

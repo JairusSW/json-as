@@ -14,13 +14,20 @@ import { pathToFileURL } from "node:url";
 import { runtimeVersionArgs } from "./runtime-version.mjs";
 
 const RUNTIMES = ["wago", "wasmtime", "wavm", "wazero", "v8", "bun"];
-const PAYLOADS = ["twitter", "citm_catalog", "canada"];
-const FILES = PAYLOADS.flatMap((suite) => [
-  `${suite}-pretty.deserialize.json`,
-  `${suite}-min.deserialize.json`,
-  `${suite}-min.serialize.json`,
-]);
+const LEGACY_PAYLOADS = ["twitter", "citm_catalog", "canada"];
 const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
+const classicPayloads = (root) =>
+  readJson(path.join(root, "bench/simdjson/workloads.json")).corpora.map(
+    ({ name, layouts }) => ({ name, layouts }),
+  );
+const expectedFiles = (payloads) =>
+  payloads.flatMap(({ name, layouts }) => [
+    ...layouts.map((layout) => `${name}-${layout}.deserialize.json`),
+    `${name}-min.serialize.json`,
+  ]);
+const runPayloads = (manifest) =>
+  manifest.settings?.payloads ??
+  LEGACY_PAYLOADS.map((name) => ({ name, layouts: ["min", "pretty"] }));
 const logsRoot = (root) => path.join(root, "build/logs/runtimes");
 
 function writeJson(file, value) {
@@ -76,7 +83,9 @@ export function startRuntimeRun(root, frames, compilerFlags) {
       frames: Number(frames),
       mode: "NAIVE",
       fastPath: process.env.JSON_USE_FAST_PATH ?? "default",
+      strict: process.env.JSON_STRICT ?? "default",
       compilerFlags,
+      payloads: classicPayloads(root),
     },
     toolVersions: Object.fromEntries([
       ["node", process.version],
@@ -123,14 +132,13 @@ export function finishRuntimeRun(root, id, status) {
     );
     if (!manifest.runtimes.length)
       throw new Error("No runtime results captured");
+    const files = expectedFiles(runPayloads(manifest)).sort();
     for (const runtime of manifest.runtimes) {
       const runtimeDir = path.join(directory, runtime);
-      if (
-        fs.readdirSync(runtimeDir).sort().join() !== [...FILES].sort().join()
-      ) {
+      if (fs.readdirSync(runtimeDir).sort().join() !== files.join()) {
         throw new Error(`Incomplete or unexpected results for ${runtime}`);
       }
-      for (const file of FILES) readResult(path.join(runtimeDir, file));
+      for (const file of files) readResult(path.join(runtimeDir, file));
     }
   } else if (status !== "failed") {
     throw new Error(`Invalid run status: ${status}`);
@@ -170,7 +178,7 @@ export function readRuntimeRun(root = process.cwd(), id = "") {
     manifest.runtimes.map((runtime) => [
       runtime,
       Object.fromEntries(
-        PAYLOADS.map((suite) => [
+        runPayloads(manifest).map(({ name: suite }) => [
           suite,
           Object.fromEntries(
             ["deserialize", "serialize"].map((kind) => [
@@ -189,7 +197,8 @@ export function readRuntimeRun(root = process.cwd(), id = "") {
 
 export function runtimeRunSubtitle(manifest) {
   const { source } = manifest;
-  return `${manifest.startedAt} • v${source.packageVersion} • ${manifest.host?.arch ?? "unknown arch"} • ${manifest.runtimes.length} runtimes · NAIVE • ${source.commit?.slice(0, 7) ?? "unknown commit"} • ${source.branch ?? "unknown branch"}${source.dirty ? " (dirty)" : ""} • ${manifest.host?.cpu || manifest.host?.model || "unknown model"}`;
+  const strict = manifest.settings?.strict === "true" ? " (strict)" : "";
+  return `${manifest.startedAt} • v${source.packageVersion} • ${manifest.host?.arch ?? "unknown arch"} • ${manifest.runtimes.length} runtimes · NAIVE${strict} • ${source.commit?.slice(0, 7) ?? "unknown commit"} • ${source.branch ?? "unknown branch"}${source.dirty ? " (dirty)" : ""} • ${manifest.host?.cpu || manifest.host?.model || "unknown model"}`;
 }
 
 if (
@@ -198,7 +207,14 @@ if (
 ) {
   const [action, id = "", ...args] = process.argv.slice(2);
   const root = process.cwd();
-  if (action === "start") console.log(startRuntimeRun(root, id, args));
+  if (action === "payloads") {
+    const manifest = readJson(
+      path.join(runDirectory(root, id), "manifest.json"),
+    );
+    for (const { name, layouts } of runPayloads(manifest)) {
+      console.log(`${name} ${layouts.length + 1}`);
+    }
+  } else if (action === "start") console.log(startRuntimeRun(root, id, args));
   else if (action === "complete" || action === "failed") {
     finishRuntimeRun(root, id, action);
   } else if (action === "select" || action === "version") {

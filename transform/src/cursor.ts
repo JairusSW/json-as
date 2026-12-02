@@ -101,9 +101,10 @@ export function generateCursorParser(
   // Bound straight-line code growth; every layout miss resumes at its current
   // key with the same destination, without replaying the completed prefix.
   const hot =
-    entries.length <= 16
+    entries.length > 0
       ? "do {\n" +
         entries
+          .slice(0, 16)
           .map((entry) => {
             const { member, id } = entry;
             const field = `offsetof<this>(${JSON.stringify(member.name)})`;
@@ -111,7 +112,7 @@ export function generateCursorParser(
             return `{
           const keyStart = srcStart;
           if (!(keyStart + ${(entry.encoded.length + 1) << 1} <= srcEnd && ${compare(entry.encoded + ":", "keyStart", "==").join(" && ")})) break;
-          srcStart = JSON.__cursorWhitespace(keyStart + ${(entry.encoded.length + 1) << 1}, srcEnd);
+          srcStart = JSON.__cursorValueWhitespace(keyStart + ${(entry.encoded.length + 1) << 1}, srcEnd);
           ${read}
           if (!srcStart) return 0;
           expected = ${id + 1};
@@ -132,13 +133,14 @@ export function generateCursorParser(
   return `__DESERIALIZE_CURSOR<__JSON_T, __JSON_PLAN = i32>(srcStart: usize, srcEnd: usize, out: __JSON_T, depth: i32, __plan: __JSON_PLAN = changetype<__JSON_PLAN>(0)): usize {
     if (depth >= 256 || srcStart >= srcEnd || load<u16>(srcStart) != 123) return 0;
     srcStart = JSON.__cursorWhitespace(srcStart + 2, srcEnd);
-    if (srcStart < srcEnd && load<u16>(srcStart) == 125) {
-      if (isDefined(out.__FINALIZE_CURSOR)) out.__FINALIZE_CURSOR();
-      return srcStart + 2;
-    }
+    const firstKey = srcStart;
     let expected = 0;
     ${completeDefaults ? "let ordered = true;" : ""}
     ${hot}
+    if (srcStart == firstKey && srcStart < srcEnd && load<u16>(srcStart) == 125) {
+      if (isDefined(out.__FINALIZE_CURSOR)) out.__FINALIZE_CURSOR();
+      return srcStart + 2;
+    }
     while (srcStart < srcEnd) {
       const keyStart = srcStart;
       let keyEnd: usize = 0;
@@ -155,11 +157,11 @@ export function generateCursorParser(
         }
         ${completeDefaults ? "if (field != expected) ordered = false;" : ""}
       }
-      if (field < 0) return 0;
       srcStart = JSON.__cursorWhitespace(keyEnd, srcEnd);
       if (srcStart >= srcEnd || load<u16>(srcStart) != 58) return 0;
       srcStart = JSON.__cursorWhitespace(srcStart + 2, srcEnd);
-      switch (field) { ${values} }
+      if (field < 0) srcStart = JSON.__cursorSkipValue(srcStart, srcEnd, depth + 1);
+      else switch (field) { ${values} }
       if (!srcStart) return 0;
       expected = field + 1;
       srcStart = JSON.__cursorWhitespace(srcStart, srcEnd);
