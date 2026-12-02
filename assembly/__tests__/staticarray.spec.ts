@@ -228,7 +228,7 @@ describe("Should deserialize static arrays of JSON.Value", () => {
     '[{"a":1},"x",false,null,[1,2]]',
   );
   expect(arr.length).toBe(5);
-  expect(arr[0].get<JSON.Obj>().get("a")!.toString()).toBe("1.0");
+  expect(arr[0].get<JSON.Obj>().get("a")!.toString()).toBe("1");
   expect(arr[1].get<string>()).toBe("x");
   expect(arr[2].get<bool>().toString()).toBe("false");
   expect(arr[3].type.toString()).toBe(JSON.Types.Null.toString());

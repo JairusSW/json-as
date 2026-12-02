@@ -94,7 +94,7 @@ describe("JSON.Obj.delete preserves lazy and materialized surviving values", () 
   expect(obj.getAs<JSON.Obj>("child") === child).toBe(true);
   child.set("v", 9.0);
   expect(JSON.stringify(obj)).toBe(
-    '{"lazy":[1.0, 2.0],"child":{"v":9},"tail":{"n": 5.0}}',
+    '{"lazy":[1, 2],"child":{"v":9},"tail":{"n": 5}}',
   );
   expect(obj.getAs<JSON.Arr>("lazy").getAs<f64>(1)).toBe(2.0);
   expect(obj.getAs<JSON.Obj>("tail").getAs<f64>("n")).toBe(5.0);

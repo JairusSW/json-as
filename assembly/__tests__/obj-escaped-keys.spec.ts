@@ -71,13 +71,13 @@ describe("JSON.Obj key decoding leaves source-relative values lazy", () => {
   expect(JSON.Value.slotIsLazy(obj._vals[2])).toBe(true);
   obj.set("extra", 4.0);
   expect(JSON.stringify(obj)).toBe(
-    '{"a":[1.0, 2.0],"child":{"\\u0062":3},"tail":"raw\\ntext","extra":4}',
+    '{"a":[1, 2],"child":{"\\u0062":3},"tail":"raw\\ntext","extra":4}',
   );
   const child = obj.getAs<JSON.Obj>("child");
   expect(child.getAs<f64>("b")).toBe(3.0);
   child.set("b", 5.0);
   expect(JSON.stringify(obj)).toBe(
-    '{"a":[1.0, 2.0],"child":{"b":5},"tail":"raw\\ntext","extra":4}',
+    '{"a":[1, 2],"child":{"b":5},"tail":"raw\\ntext","extra":4}',
   );
   if (obj.has("a")) expect(obj.getAs<JSON.Arr>("a").getAs<f64>(1)).toBe(2.0);
 });

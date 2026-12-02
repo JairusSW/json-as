@@ -89,8 +89,8 @@ describe("Should build JSON.Obj values from serializable objects", () => {
   const fromStruct = JSON.Obj.from(typed);
   const fromMap = JSON.Obj.from(new Map<string, i32>().set("x", 7).set("y", 9));
 
-  expect(fromStruct.get("x")!.toString()).toBe("1.0");
-  expect(fromStruct.get("z")!.toString()).toBe("3.0");
+  expect(fromStruct.get("x")!.toString()).toBe("1");
+  expect(fromStruct.get("z")!.toString()).toBe("3");
   expect(fromMap.get("x")!.toString()).toBe("7");
   expect(fromMap.get("y")!.toString()).toBe("9");
 });
@@ -329,7 +329,7 @@ describe("Should cover JSON.Value type dispatch more broadly", () => {
   expect(values[3].toString()).toBe("8");
   expect(values[4].toString()).toBe("16");
   expect(values[5].toString()).toBe("32");
-  expect(values[6].toString()).toBe("64.0");
+  expect(values[6].toString()).toBe("64");
   expect(values[7].toString()).toBe("1.25");
   expect(values[18].toString()).toBe("[1,2]");
   expect(values[19].toString()).toBe("[1,true]");

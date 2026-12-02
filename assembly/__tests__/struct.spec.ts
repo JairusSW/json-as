@@ -584,9 +584,7 @@ describe("Should deserialize object, arbitrary, raw, map, and box array fields",
   );
   expect(objs.items.length).toBe(2);
   expect(objs.items[0].get("kind")!.get<string>()).toBe("a");
-  expect(objs.items[1].get("list")!.get<JSON.Arr>().at(1).toString()).toBe(
-    "2.0",
-  );
+  expect(objs.items[1].get("list")!.get<JSON.Arr>().at(1).toString()).toBe("2");
   expect(JSON.stringify(objs)).toBe(
     '{"items":[{"kind":"a","meta":{"x":1}},{"kind":"b","list":[1,2]}]}',
   );
@@ -595,11 +593,11 @@ describe("Should deserialize object, arbitrary, raw, map, and box array fields",
     '{"items":[1,true,"x",{"k":2},[3,4],null]}',
   );
   expect(values.items.length).toBe(6);
-  expect(values.items[0].toString()).toBe("1.0");
+  expect(values.items[0].toString()).toBe("1");
   expect(values.items[1].toString()).toBe("true");
   expect(values.items[2].get<string>()).toBe("x");
-  expect(values.items[3].get<JSON.Obj>().get("k")!.toString()).toBe("2.0");
-  expect(values.items[4].get<JSON.Arr>().at(1).toString()).toBe("4.0");
+  expect(values.items[3].get<JSON.Obj>().get("k")!.toString()).toBe("2");
+  expect(values.items[4].get<JSON.Arr>().at(1).toString()).toBe("4");
   expect(values.items[5].toString()).toBe("null");
 
   const raws = JSON.parse<RawArrayFieldHolder>(

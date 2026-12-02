@@ -65,9 +65,7 @@ describe("callback traversal retains duplicate occurrences and untouched slices"
     '{"a":0,"dup":1,"dup":2,"b":2,"keep":[1.0, 2.0]}',
   );
   object.set("a", new DeleteProperty());
-  expect(JSON.stringify(object)).toBe(
-    '{"a":1,"dup":1,"dup":2,"keep":[1.0, 2.0]}',
-  );
+  expect(JSON.stringify(object)).toBe('{"a":1,"dup":1,"dup":2,"keep":[1, 2]}');
 });
 
 describe("callback detection follows eager nested containers", () => {

@@ -914,7 +914,7 @@ export function readCursorNumber<T extends number>(
           const low =
             i32x4.extract_lane(pairs, 2) + i32x4.extract_lane(pairs, 3);
           const value = (code - 48) * 100_000_000 + high * 10_000 + low;
-          store<T>(dst, <T>(negative ? -value : value));
+          store<i64>(dst, <i64>(negative ? -value : value));
           return ptr + 18;
         }
       } else {
@@ -930,7 +930,7 @@ export function readCursorNumber<T extends number>(
           const high = <i32>((first * 0x03e8_0064_000a_0001) >> 48);
           const low = <i32>((second * 0x03e8_0064_000a_0001) >> 48);
           const value = (code - 48) * 100_000_000 + high * 10_000 + low;
-          store<T>(dst, <T>(negative ? -value : value));
+          store<i64>(dst, <i64>(negative ? -value : value));
           return ptr + 18;
         }
       }
