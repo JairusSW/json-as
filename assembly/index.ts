@@ -1513,8 +1513,8 @@ export namespace JSON {
 
     /**
      * Internal: the packed slice `(start << 32) | end` if this value is still a
-     * deferred slice, else 0. Lets the serializer pass raw bytes through without
-     * forcing materialization. `start` is a non-zero pointer, so a real slice is
+     * deferred slice, else 0. The serializer can emit the source without
+     * materializing the value. `start` is a non-zero pointer, so a real slice is
      * never 0.
      */
     __lazySlice(): u64 {
@@ -1931,17 +1931,8 @@ export namespace JSON {
       return changetype<Box<T>>(JSON.Box.fromValue<T>(this));
     }
 
-    /**
-     * Converts references using JSON escaping and container serialization.
-     * Floating-point scalars retain AssemblyScript display formatting ("1.0").
-     * @returns The string representation of the JSON.Value.
-     */
+    /** Returns the JSON representation of the encapsulated value. */
     toString(): string {
-      this.materialize();
-      // Preserve the established scalar float display (for example "1.0").
-      // Reference values use JSON escaping and the complete JSON dispatcher.
-      if (this.type == JSON.Types.F32) return this.get<f32>().toString();
-      if (this.type == JSON.Types.F64) return this.get<f64>().toString();
       return JSON.stringify<JSON.Value>(this);
     }
 
@@ -3479,6 +3470,7 @@ export namespace JSON {
     }
     toString(): string {
       if (isNullable<this>() && changetype<usize>(this) == null) return "null";
+      if (isFloat<T>()) return JSON.stringify<T>(this.value);
       // @ts-expect-error: type
       if (isDefined(this.value.toString)) return this.value.toString();
       return "null";

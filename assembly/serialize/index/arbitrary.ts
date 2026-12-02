@@ -17,6 +17,7 @@ import { serializeMap } from "./map";
 import { serializeObject } from "./object";
 import { serializeRaw } from "../naive/raw";
 import { serializeString } from "./string";
+import { serializeSourceRange } from "./source-range";
 import { serializeDynamic } from "./typedarray";
 
 // True if any code unit would need JSON-escaping on serialize: a quote,
@@ -56,16 +57,10 @@ function serializeStringClean(src: string): void {
 }
 
 export function serializeArbitrary(src: JSON.Value): void {
-  // Verbatim passthrough: an untouched (still-deferred) value emits its original
-  // source bytes directly - no materialization, no re-encoding. Peek the slice
-  // without reading `src.type` (which would force materialization).
+  // Keep deferred values anchored while normalizing numbers in their source.
   const lz = src.__lazySlice();
   if (lz != 0) {
-    const start = <usize>(lz >>> 32);
-    const size = <usize>(<u32>lz) - start;
-    bs.proposeSize(u32(size));
-    memory.copy(bs.offset, start, size);
-    bs.offset += size;
+    serializeSourceRange(<usize>(lz >>> 32), <usize>(<u32>lz));
     return;
   }
   switch (src.type) {

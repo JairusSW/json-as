@@ -86,17 +86,32 @@ try {
                   () => run((g) => g.valid(reuse)),
                   7,
                 );
-                if (strict)
-                  for (const method of ["incompatible", "unknown"])
-                    check(
-                      prefix + "/" + method + "/" + reuse,
-                      () =>
-                        run((g) => {
-                          assert.throws(() => g[method](reuse));
-                          return true;
-                        }),
-                      true,
-                    );
+                if (strict) {
+                  check(
+                    prefix + "/unknown/" + reuse,
+                    () => run((g) => g.unknown(reuse)),
+                    7,
+                  );
+                  check(
+                    prefix + "/malformedUnknown/" + reuse,
+                    () =>
+                      run((g) => {
+                        assert.throws(() => g.malformedUnknown(reuse));
+                        return true;
+                      }),
+                    true,
+                  );
+                  check(
+                    prefix + "/incompatible/" + reuse,
+                    () =>
+                      run((g) => {
+                        if (reuse) return g.incompatible(true) === 0;
+                        assert.throws(() => g.incompatible(false));
+                        return true;
+                      }),
+                    true,
+                  );
+                }
                 check(
                   prefix + "/views/" + reuse,
                   () => run((g) => decode(g, g.views(reuse))),

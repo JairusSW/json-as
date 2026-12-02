@@ -61,6 +61,12 @@ export function unknown(reuse: bool): i32 {
     reuse ? new Item() : changetype<Item>(0),
   ).n;
 }
+export function malformedUnknown(reuse: bool): i32 {
+  return JSON.parse<Item>(
+    '{"n":7,"s":"","extra":[1,]}',
+    reuse ? new Item() : changetype<Item>(0),
+  ).n;
+}
 export function valid(reuse: bool): i32 {
   return JSON.parse<Item>(
     '{"n":7,"s":"ok"}',

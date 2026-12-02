@@ -143,7 +143,9 @@ try {
     "require a fitting fixed-memory native-view control",
   );
   let demonstrated = false;
-  for (let reserve = 4096; reserve <= 8192; reserve += 256) {
+  // An 8 KiB mixed batch needs room for its tail and native heap overhead.
+  // Scan small aligned steps so the control can find a fit on each layout.
+  for (let reserve = 4096; reserve <= 16384; reserve += 32) {
     const results = {};
     const instances = {};
     for (const [name, module] of Object.entries(modules[4])) {

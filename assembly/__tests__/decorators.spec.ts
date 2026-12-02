@@ -115,6 +115,6 @@ describe("Should deserialize decorated player payloads with omitted fields", () 
     '{"firstName":"Adult","lastName":"User","lastActive":[4,5,6],"age":21,"pos":{"x":9,"y":8,"z":7},"isVerified":true}',
   );
   expect(parsedAdult.age.toString()).toBe("21");
-  expect((parsedAdult.pos as Vec3).x.toString()).toBe("9.0");
-  expect((parsedAdult.pos as Vec3).z.toString()).toBe("7.0");
+  expect((parsedAdult.pos as Vec3).x).toBe(9.0);
+  expect((parsedAdult.pos as Vec3).z).toBe(7.0);
 });

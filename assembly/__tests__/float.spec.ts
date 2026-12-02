@@ -46,6 +46,12 @@ describe("Should serialize floats", () => {
   // f32 round-trips exercise the serializeFloat32 / xjb path.
   expect(JSON.stringify<f32>(1.25)).toBe("1.25");
   expect(JSON.stringify<f32>(-3.5)).toBe("-3.5");
+  expect(JSON.stringify<f32>(10.0)).toBe("10");
+  expect(JSON.stringify<f32[]>([0.0, 1.25, -20.0])).toBe("[0,1.25,-20]");
+  expect(JSON.stringify<f64[]>([0.0, 1.25, -20.0])).toBe("[0,1.25,-20]");
+  expect(JSON.stringify(new FloatFieldBox())).toBe('{"value64":0,"value32":0}');
+  expect(JSON.Value.from<f64>(10.0).toString()).toBe("10");
+  expect(JSON.Box.from<f32>(10.0).toString()).toBe("10");
 });
 
 describe("Should serialize non-finite floats as null", () => {
@@ -79,25 +85,25 @@ describe("Should serialize non-finite floats as null", () => {
 });
 
 describe("Should deserialize floats", () => {
-  expect(JSON.parse<f64>("7.23").toString()).toBe("7.23");
+  expect(JSON.stringify(JSON.parse<f64>("7.23"))).toBe("7.23");
 
-  expect(JSON.parse<f64>("1000.0").toString()).toBe("1000.0");
+  expect(JSON.stringify(JSON.parse<f64>("1000.0"))).toBe("1000");
 
-  expect(JSON.parse<f64>("1.23456").toString()).toBe("1.23456");
+  expect(JSON.stringify(JSON.parse<f64>("1.23456"))).toBe("1.23456");
 
-  expect(JSON.parse<f64>("0.0").toString()).toBe("0.0");
+  expect(JSON.stringify(JSON.parse<f64>("0.0"))).toBe("0");
 
-  expect(JSON.parse<f64>("-7.23").toString()).toBe("-7.23");
+  expect(JSON.stringify(JSON.parse<f64>("-7.23"))).toBe("-7.23");
 
-  expect(JSON.parse<f64>("0.000001").toString()).toBe("0.000001");
+  expect(JSON.stringify(JSON.parse<f64>("0.000001"))).toBe("0.000001");
 
-  expect(JSON.parse<f64>("1e-7").toString()).toBe((1e-7).toString());
+  expect(JSON.stringify(JSON.parse<f64>("1e-7"))).toBe("1e-7");
 
-  expect(JSON.parse<f64>("100000000000000000000.0").toString()).toBe(
-    (1e20).toString(),
+  expect(JSON.stringify(JSON.parse<f64>("100000000000000000000.0"))).toBe(
+    "100000000000000000000",
   );
 
-  expect(JSON.parse<f64>("1e+21").toString()).toBe((1e21).toString());
+  expect(JSON.stringify(JSON.parse<f64>("1e+21"))).toBe("1e+21");
 });
 
 describe("Additional regression coverage - primitives and arrays", () => {
@@ -123,14 +129,16 @@ describe("Should serialize additional float edge cases", () => {
 });
 
 describe("Should deserialize additional float edge cases", () => {
-  expect(JSON.parse<f64>("-1e-7").toString()).toBe((-1e-7).toString());
-  expect(JSON.parse<f64>("3.141592653589793").toString()).toBe(
-    (3.141592653589793).toString(),
+  expect(JSON.stringify(JSON.parse<f64>("-1e-7"))).toBe("-1e-7");
+  expect(JSON.stringify(JSON.parse<f64>("3.141592653589793"))).toBe(
+    "3.141592653589793",
   );
-  expect(JSON.parse<f64>("-123456789.25").toString()).toBe("-123456789.25");
-  expect(JSON.parse<f64>("42").toString()).toBe("42.0");
-  expect(JSON.parse<f64>(" 42 ").toString()).toBe("42.0");
-  expect(JSON.parse<f64>("1e0").toString()).toBe("1.0");
+  expect(JSON.stringify(JSON.parse<f64>("-123456789.25"))).toBe(
+    "-123456789.25",
+  );
+  expect(JSON.stringify(JSON.parse<f64>("42"))).toBe("42");
+  expect(JSON.stringify(JSON.parse<f64>(" 42 "))).toBe("42");
+  expect(JSON.stringify(JSON.parse<f64>("1e0"))).toBe("1");
   expect(reinterpret<u64>(JSON.parse<f64>("-6.526220000000001e+49"))).toBe(
     reinterpret<u64>(-6.526220000000001e49),
   );
@@ -237,9 +245,9 @@ describe("Should support more exponent forms", () => {
   expect(JSON.stringify(JSON.parse<f64>("3.14E5"))).toBe("314000");
   expect(JSON.stringify(JSON.parse<f64>("3.14e5"))).toBe("314000");
   expect(JSON.stringify(JSON.parse<f64>("3.15E-5"))).toBe("0.0000315");
-  expect(JSON.parse<f64>("3.14e-5").toString()).toBe("0.0000314");
+  expect(JSON.stringify(JSON.parse<f64>("3.14e-5"))).toBe("0.0000314");
   expect(JSON.stringify(JSON.parse<f64>("-9.81E+2"))).toBe("-981");
-  expect(JSON.parse<f64>("6.022e23").toString()).toBe("6.022e+23");
+  expect(JSON.stringify(JSON.parse<f64>("6.022e23"))).toBe("6.022e+23");
 });
 
 describe("Should parse the pow10 lookup table across the f64 range", () => {
@@ -247,23 +255,23 @@ describe("Should parse the pow10 lookup table across the f64 range", () => {
   // float deserializer's exponent table) and the tiered exponent in
   // `deserializeFloat`. Going through JSON.parse hits whichever mode is
   // active.
-  expect(JSON.parse<f64>("1e4").toString()).toBe((1e4).toString());
-  expect(JSON.parse<f64>("1e8").toString()).toBe((1e8).toString());
-  expect(JSON.parse<f64>("1e10").toString()).toBe((1e10).toString());
-  expect(JSON.parse<f64>("1e11").toString()).toBe((1e11).toString());
-  expect(JSON.parse<f64>("1e12").toString()).toBe((1e12).toString());
-  expect(JSON.parse<f64>("1e13").toString()).toBe((1e13).toString());
-  expect(JSON.parse<f64>("1e14").toString()).toBe((1e14).toString());
-  expect(JSON.parse<f64>("1e16").toString()).toBe((1e16).toString());
-  expect(JSON.parse<f64>("1e17").toString()).toBe((1e17).toString());
-  expect(JSON.parse<f64>("1e18").toString()).toBe((1e18).toString());
-  expect(JSON.parse<f64>("1e32").toString()).toBe((1e32).toString());
-  expect(JSON.parse<f64>("1e64").toString()).toBe((1e64).toString());
-  expect(JSON.parse<f64>("1e128").toString()).toBe((1e128).toString());
+  expect(JSON.stringify(JSON.parse<f64>("1e4"))).toBe("10000");
+  expect(JSON.stringify(JSON.parse<f64>("1e8"))).toBe("100000000");
+  expect(JSON.stringify(JSON.parse<f64>("1e10"))).toBe("10000000000");
+  expect(JSON.stringify(JSON.parse<f64>("1e11"))).toBe("100000000000");
+  expect(JSON.stringify(JSON.parse<f64>("1e12"))).toBe("1000000000000");
+  expect(JSON.stringify(JSON.parse<f64>("1e13"))).toBe("10000000000000");
+  expect(JSON.stringify(JSON.parse<f64>("1e14"))).toBe("100000000000000");
+  expect(JSON.stringify(JSON.parse<f64>("1e16"))).toBe("10000000000000000");
+  expect(JSON.stringify(JSON.parse<f64>("1e17"))).toBe("100000000000000000");
+  expect(JSON.stringify(JSON.parse<f64>("1e18"))).toBe("1000000000000000000");
+  expect(JSON.stringify(JSON.parse<f64>("1e32"))).toBe("1e+32");
+  expect(JSON.stringify(JSON.parse<f64>("1e64"))).toBe("1e+64");
+  expect(JSON.stringify(JSON.parse<f64>("1e128"))).toBe("1e+128");
   expect(isNaN(JSON.parse<f64>("1e256"))).toBe(false);
 
-  expect(JSON.parse<f64>("3.125e+2").toString()).toBe("312.5");
-  expect(JSON.parse<f64>("3.125e-2").toString()).toBe("0.03125");
+  expect(JSON.stringify(JSON.parse<f64>("3.125e+2"))).toBe("312.5");
+  expect(JSON.stringify(JSON.parse<f64>("3.125e-2"))).toBe("0.03125");
 
   if (JSON_STRICT) {
     expect((): void => {
@@ -273,8 +281,8 @@ describe("Should parse the pow10 lookup table across the f64 range", () => {
       JSON.parse<f64>("NaN");
     }).toThrow();
   } else {
-    expect(JSON.parse<f32>("NaN").toString()).toBe("NaN");
-    expect(JSON.parse<f64>("NaN").toString()).toBe("NaN");
+    expect(isNaN(JSON.parse<f32>("NaN"))).toBe(true);
+    expect(isNaN(JSON.parse<f64>("NaN"))).toBe(true);
   }
 });
 
@@ -375,8 +383,8 @@ describe("Serialize: @json class with f32 field", () => {
   const h = new F32Holder();
   h.v = 1.5;
   expect(JSON.stringify(h)).toBe('{"v":1.5}');
-  expect(JSON.parse<F32Holder>('{"v":3.14}').v.toString()).toBe(
-    (<f32>3.14).toString(),
+  expect(JSON.stringify(JSON.parse<F32Holder>('{"v":3.14}'))).toBe(
+    '{"v":3.14}',
   );
 });
 
@@ -415,7 +423,7 @@ describe("SWAR: f64 struct field with >19 mantissa digits covers fallbackField",
 // ─── swar/float.ts: deserializeFloat_SWAR exponent loop non-digit break ──────
 
 describe("SWAR: standalone f64 with trailing space after exponent covers d>9 break", () => {
-  expect(JSON.parse<f64>("1e5 ").toString()).toBe((1e5).toString());
+  expect(JSON.stringify(JSON.parse<f64>("1e5 "))).toBe("100000");
 });
 
 describe("SWAR: standalone f64 with 5-digit exponent covers expDigits>4 standalone path", () => {

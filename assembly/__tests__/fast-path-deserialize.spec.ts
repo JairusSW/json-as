@@ -489,7 +489,7 @@ describe("Fast-path deserialization should handle JSON.Value fields", () => {
 describe("Fast-path deserialization should handle JSON.Obj fields", () => {
   const parsed = JSON.parse<FastObjField>('{"obj":{"kind":"demo","count":2}}');
   expect(parsed.obj.get("kind")!.get<string>()).toBe("demo");
-  expect(parsed.obj.get("count")!.get<f64>().toString()).toBe("2.0");
+  expect(parsed.obj.get("count")!.get<f64>()).toBe(2.0);
   expect(JSON.stringify(parsed)).toBe('{"obj":{"kind":"demo","count":2}}');
 });
 

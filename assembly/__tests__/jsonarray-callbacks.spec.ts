@@ -251,7 +251,7 @@ describe("JSON.Arr: filter retains callback values, not the later source slots",
     expect(result.at(0).get<JSON.Obj>() === array.at(0).get<JSON.Obj>()).toBe(
       true,
     );
-    expect(JSON.stringify(result)).toBe('[{"items":[2.0,3.0],"changed":true}]');
+    expect(JSON.stringify(result)).toBe('[{"items":[2,3],"changed":true}]');
     expect(JSON.stringify(result)).toBe(JSON.stringify(array));
   });
   test("replacing the callback wrapper affects the result but not the source", () => {

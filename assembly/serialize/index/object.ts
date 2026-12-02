@@ -11,6 +11,7 @@ import { JSON } from "../..";
 import { BRACE_LEFT, BRACE_RIGHT, COLON, COMMA } from "../../custom/chars";
 import { serializeArbitrary } from "./arbitrary";
 import { serializePrimitiveSlot } from "./primitive";
+import { serializeSourceRange } from "./source-range";
 import { serializeString } from "./string";
 import { serializeStringRange } from "../naive/string";
 
@@ -46,9 +47,7 @@ function emitSlot(src: JSON.Obj, slot: u64): void {
       base,
       base + ((<usize>source.length) << 1),
     );
-    bs.proposeSize(<u32>(end - start));
-    memory.copy(bs.offset, start, end - start);
-    bs.offset += end - start;
+    serializeSourceRange(start, end);
   } else if (!serializePrimitiveSlot(slot)) {
     const value = JSON.Value.fromBits(slot);
     serializeArbitrary(value);
@@ -120,18 +119,7 @@ function serializeCallbackObject(src: JSON.Obj): void {
 export function serializeObject(src: JSON.Obj): void {
   const rawStart = src._rawStart;
   if (rawStart != 0) {
-    const rawSize = src._rawEnd - rawStart;
-    // At top level, `bs.out` can copy the anchored source slice straight into
-    // the returned string. Nested objects already have parent bytes in the
-    // staging buffer and therefore keep the regular append path below.
-    if (bs.offset == bs.buffer && bs.cacheOutput == 0) {
-      bs.cacheOutput = rawStart;
-      bs.cacheOutputLen = rawSize;
-      return;
-    }
-    bs.proposeSize(u32(rawSize));
-    memory.copy(bs.offset, rawStart, rawSize);
-    bs.offset += rawSize;
+    serializeSourceRange(rawStart, src._rawEnd);
     return;
   }
 
@@ -168,8 +156,7 @@ export function serializeObject(src: JSON.Obj): void {
 
   // Walk the length-prefixed key buffer in lockstep with the value slots,
   // emitting each key straight from its slice (no per-key string
-  // materialization). A still-deferred slot is copied out verbatim from the
-  // source; an eager/materialized slot is serialized from its boxed bits.
+  // materialization). Deferred slots emit directly from the source span.
   let pos = 0;
   let i = 0;
   while (pos < kused) {
@@ -190,10 +177,7 @@ export function serializeObject(src: JSON.Obj): void {
     if (JSON.Value.slotIsLazy(slot)) {
       const start = JSON.Value.slotPtr(slot, srcBase);
       const end = JSON.Value.slotEnd(slot, srcBase, srcEnd);
-      const size = end - start;
-      bs.proposeSize(u32(size));
-      memory.copy(bs.offset, start, size);
-      bs.offset += size;
+      serializeSourceRange(start, end);
     } else if (!serializePrimitiveSlot(slot)) {
       const v = JSON.Value.fromBits(slot);
       serializeArbitrary(v);

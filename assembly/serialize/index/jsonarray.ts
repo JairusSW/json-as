@@ -10,6 +10,7 @@ import { JSON } from "../..";
 import { BRACKET_LEFT, BRACKET_RIGHT, COMMA } from "../../custom/chars";
 import { serializeArbitrary } from "./arbitrary";
 import { serializePrimitiveSlot } from "./primitive";
+import { serializeSourceRange } from "./source-range";
 
 export function serializeJsonArray(src: JSON.Arr): void {
   const n = src.length;
@@ -25,8 +26,7 @@ export function serializeJsonArray(src: JSON.Arr): void {
   store<u16>(bs.offset, BRACKET_LEFT);
   bs.offset += 2;
 
-  // A still-deferred slot is copied out verbatim from the source; an
-  // eager/materialized slot is serialized from its boxed bits.
+  // Deferred slots emit directly from the source span.
   for (let i = 0; i < n; i++) {
     if (i != 0) {
       store<u16>(bs.offset, COMMA);
@@ -40,10 +40,7 @@ export function serializeJsonArray(src: JSON.Arr): void {
       const srcEnd = srcBase + ((<usize>source.length) << 1);
       const start = JSON.Value.slotPtr(slot, srcBase);
       const end = JSON.Value.slotEnd(slot, srcBase, srcEnd);
-      const size = end - start;
-      bs.proposeSize(u32(size));
-      memory.copy(bs.offset, start, size);
-      bs.offset += size;
+      serializeSourceRange(start, end);
     } else if (!serializePrimitiveSlot(slot)) {
       const v = JSON.Value.fromBits(slot);
       serializeArbitrary(v);

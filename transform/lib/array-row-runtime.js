@@ -79,8 +79,8 @@ export const ARRAY_ROW_SOURCES = new Map([
     [
         "own:assembly/index",
         [
-            "77245542ca0e84b050981b0bb1151028beab01e9e7d6d644861967e695862876",
-            "603cace358890dce26070f7d3b51579a4d10bea5cb1a679867f163559e41706b",
+            "aab6ae4706c0a3a78b325a6d79a211aab9dbf39242e6ef8d000a9bbec66c2cc9",
+            "acad026a0f32d67d3d5a7d2442e47eddb667991e56cbe9b4a585a126b60228cc",
         ],
     ],
     [

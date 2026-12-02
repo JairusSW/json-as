@@ -5,9 +5,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) 2026 Jairus Tanaka
 
-// Generated strict-key errors use Wasm abort rather than try-as exceptions.
-// Assert that boundary directly, instead of treating a crashed as-test file as
-// evidence of rejection. No third-party test dependency is needed.
+// Check the generated reader at the Wasm boundary, including the strict abort
+// when an unknown field contains invalid JSON.
 import assert from "node:assert/strict";
 import {
   mkdtempSync,
@@ -36,6 +35,7 @@ const inputs = [
   '{"z999":null,"n000":23}',
   '{"x999":7,"n000":23}',
 ];
+const invalid = ['{"n999":01,"n000":23}', '{"a999":[1,],"n000":23}'];
 const fields = [];
 for (const [prefix, type, initial] of [
   ["n", "i32", "0"],
@@ -56,7 +56,7 @@ writeFileSync(
     'import { JSON } from "../../assembly";',
     "@json class Child { value: i32 = 0; }",
     `@json class Mixed { ${fields.join("\n")} }`,
-    `const inputs = ${JSON.stringify(inputs)};`,
+    `const inputs = ${JSON.stringify([...inputs, ...invalid])};`,
     "export function check(index: i32): bool {",
     "  const expected = JSON.stringify(JSON.parse<Mixed>('{\"n000\":23}'));",
     "  return JSON.stringify(JSON.parse<Mixed>(inputs[index])) == expected;",
@@ -95,7 +95,8 @@ try {
           },
         );
         assert.equal(build.status, 0, build.stdout + build.stderr);
-        for (let index = 0; index < inputs.length; index++) {
+        const count = inputs.length + (strict ? invalid.length : 0);
+        for (let index = 0; index < count; index++) {
           // A host abort can bypass Wasm stack cleanup; use a fresh instance
           // per rejection, just as an application would after a fatal trap.
           let memory;
@@ -118,11 +119,11 @@ try {
             },
           );
           memory = instance.exports.memory;
-          if (strict)
+          if (index >= inputs.length)
             assert.throws(
               () => instance.exports.check(index),
               // Checked cursors report rejection at the public parse boundary.
-              /Unexpected key value pair|Invalid JSON syntax or target value/,
+              /Invalid JSON syntax/,
             );
           else
             assert.equal(

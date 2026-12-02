@@ -193,7 +193,7 @@ function plainStringEnd<ExactLong = i32, VectorEntry = i32>(
   const vector =
     JSON_MODE == JSONMode.SIMD ||
     (ASC_FEATURE_SIMD && isBoolean<VectorEntry>());
-  if (vector) {
+  if (ASC_FEATURE_SIMD && vector) {
     // The discard scanner checks the first pair without narrowing.
     // Owned strings start in the exact narrow loop below.
     if (!isBoolean<ExactLong>() && ptr + 32 <= end) {

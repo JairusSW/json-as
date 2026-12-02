@@ -168,24 +168,18 @@ describe("Should deserialize arbitrary types", () => {
   expect(JSON.parse<JSON.Value>('"hello world"').get<string>()).toBe(
     "hello world",
   );
-  expect(JSON.parse<JSON.Value>("0.0").toString()).toBe("0.0");
+  expect(JSON.parse<JSON.Value>("0.0").toString()).toBe("0");
   expect(JSON.parse<JSON.Value>("true").toString()).toBe("true");
   expect(JSON.stringify(JSON.parse<JSON.Value>('{"x":1,"y":2,"z":3}'))).toBe(
     '{"x":1,"y":2,"z":3}',
   );
-  // Ordinary parsing retains the source spelling of an untouched lazy value.
-  // Strict parsing materializes the nested array through the checked reader.
   expect(
     JSON.stringify(
       JSON.parse<JSON.Value[]>(
         '["string",true,3.14,{"x":1,"y":2,"z":3},[1.0,2.0,3,true]]',
       ),
     ),
-  ).toBe(
-    JSON_STRICT
-      ? '["string",true,3.14,{"x":1,"y":2,"z":3},[1,2,3,true]]'
-      : '["string",true,3.14,{"x":1,"y":2,"z":3},[1.0,2.0,3,true]]',
-  );
+  ).toBe('["string",true,3.14,{"x":1,"y":2,"z":3},[1,2,3,true]]');
 
   let x = JSON.Box.fromValue<i32>(JSON.parse<JSON.Value>("null"));
   expect(x ? x.toString() : "null").toBe("null");
@@ -324,7 +318,7 @@ describe("Should parse additional arbitrary values", () => {
   expect(JSON.parse<JSON.Value>("null").type.toString()).toBe(
     JSON.Types.Null.toString(),
   );
-  expect(JSON.parse<JSON.Value>("123").toString()).toBe("123.0");
+  expect(JSON.parse<JSON.Value>("123").toString()).toBe("123");
   expect(JSON.stringify(JSON.parse<JSON.Value>("[1,2,3]"))).toBe("[1,2,3]");
 });
 
@@ -352,13 +346,11 @@ describe("Extended regression coverage - nested and escaped payloads", () => {
   );
 });
 
-describe("Lazy-by-default: untouched composites pass through verbatim", () => {
-  // No `.get`/`.type`/iteration before stringify => raw source bytes are copied
-  // out byte-for-byte, preserving original formatting the eager path would
-  // canonicalize (whitespace inside the slice, `1.0` vs `1`).
-  const src = '{"a":[1.0,2.0],"b":{ "c" : 3 },"d":"x"}';
-  expect(JSON.stringify(JSON.parse<JSON.Obj>(src))).toBe(src);
-  expect(JSON.stringify(JSON.parse<JSON.Value>(src))).toBe(src);
+describe("Deferred composites normalize numbers and keep other source text", () => {
+  const src = '{"a":[1.0,2.2500,-0.0,1e+01],"b":{ "c" : 3 },"d":"1.00"}';
+  const expected = '{"a":[1,2.25,0,10],"b":{ "c" : 3 },"d":"1.00"}';
+  expect(JSON.stringify(JSON.parse<JSON.Obj>(src))).toBe(expected);
+  expect(JSON.stringify(JSON.parse<JSON.Value>(src))).toBe(expected);
 
   // Empty composites round-trip verbatim too.
   expect(JSON.stringify(JSON.parse<JSON.Obj>("{}"))).toBe("{}");
@@ -369,29 +361,27 @@ describe("Lazy-by-default: access materializes one level, siblings stay raw", ()
   const obj = JSON.parse<JSON.Obj>('{"keep":[1.0,2.0,3.0],"touch":{"n":5}}');
   // Touch one nested value (materializes just that subtree, canonicalizing it).
   expect(obj.get("touch")!.get<JSON.Obj>().get("n")!.get<f64>()).toBe(5.0);
-  // The untouched sibling is still emitted verbatim; the touched one is
-  // re-serialized from its materialized form.
-  expect(JSON.stringify(obj)).toBe('{"keep":[1.0,2.0,3.0],"touch":{"n":5}}');
+  // The untouched sibling stays deferred while its numbers are formatted.
+  expect(JSON.stringify(obj)).toBe('{"keep":[1,2,3],"touch":{"n":5}}');
 
   // Mutating a sibling after a peel leaves other untouched siblings raw.
   obj.set("touch", 9);
-  expect(JSON.stringify(obj)).toBe('{"keep":[1.0,2.0,3.0],"touch":9}');
+  expect(JSON.stringify(obj)).toBe('{"keep":[1,2,3],"touch":9}');
 });
 
 describe("JSON.Obj whole-source passthrough invalidates for deep mutation", () => {
   const src = '{ "child" : {"x":1}, "keep" : [1.0,2.0] }';
+  const expected = '{ "child" : {"x":1}, "keep" : [1,2] }';
   const obj = JSON.parse<JSON.Obj>(src);
-  expect(JSON.stringify(obj)).toBe(src);
+  expect(JSON.stringify(obj)).toBe(expected);
 
-  // A nested/custom serialization owns only a slice of the shared staging
-  // buffer, so it must copy the object there instead of claiming the next
-  // top-level output cache.
-  expect(JSON.internal.stringify(obj)).toBe(src);
-  expect(JSON.stringify(obj)).toBe(src);
+  // Nested serialization must emit the same number spellings.
+  expect(JSON.internal.stringify(obj)).toBe(expected);
+  expect(JSON.stringify(obj)).toBe(expected);
 
   const child = obj.getAs<JSON.Obj>("child");
   child.set("x", 2);
-  expect(JSON.stringify(obj)).toBe('{"child":{"x":2},"keep":[1.0,2.0]}');
+  expect(JSON.stringify(obj)).toBe('{"child":{"x":2},"keep":[1,2]}');
 });
 
 describe("Lazy-by-default: deep nesting peels one level at a time", () => {

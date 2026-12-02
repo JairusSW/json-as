@@ -104,7 +104,9 @@ describe("Dynamic access peels one level and leaves untouched slices lazy", () =
   const source =
     '{ "child" : {"items":[{"x":1}],"keep":[1.0,2.0]}, "sibling" : [3.0,4.0] }';
   const root = JSON.parse<JSON.Obj>(source);
-  expect(JSON.stringify(root)).toBe(source);
+  expect(JSON.stringify(root)).toBe(
+    '{ "child" : {"items":[{"x":1}],"keep":[1,2]}, "sibling" : [3,4] }',
+  );
   const child = root.get("child")!.get<JSON.Obj>();
   expect(JSON.Value.slotIsLazy(root._vals[0])).toBe(false);
   expect(JSON.Value.slotIsLazy(root._vals[1])).toBe(true);
@@ -112,7 +114,7 @@ describe("Dynamic access peels one level and leaves untouched slices lazy", () =
   expect(JSON.Value.slotIsLazy(child._vals[1])).toBe(true);
   child.get("items")!.get<JSON.Arr>().at(0).get<JSON.Obj>().set("x", 7.0);
   expect(JSON.stringify(root)).toBe(
-    '{"child":{"items":[{"x":7}],"keep":[1.0,2.0]},"sibling":[3.0,4.0]}',
+    '{"child":{"items":[{"x":7}],"keep":[1,2]},"sibling":[3,4]}',
   );
 });
 
@@ -122,7 +124,7 @@ describe("Dynamic array callbacks mutate the same child as direct reads", () => 
     if (index == 0) value.get<JSON.Obj>().set("x", 4.0);
     if (index == 1) value.get<JSON.Arr>().push(4.0);
   });
-  expect(JSON.stringify(root)).toBe('[{"x":4},[1,4],{"keep":[2.0,3.0]}]');
+  expect(JSON.stringify(root)).toBe('[{"x":4},[1,4],{"keep":[2,3]}]');
 });
 
 describe("Scalar and wrapper replacement remain detached from container slots", () => {

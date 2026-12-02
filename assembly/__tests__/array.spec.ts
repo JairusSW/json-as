@@ -340,8 +340,8 @@ describe("Should cover top-level struct array edge cases", () => {
     ' [ { "x" : 1.0 , "y" : 2.0 , "z" : 3.0 } , { "x" : 4.0 , "y" : 5.0 , "z" : 6.0 } ] ',
   );
   expect(spaced.length).toBe(2);
-  expect(spaced[0].x.toString()).toBe("1.0");
-  expect(spaced[1].z.toString()).toBe("6.0");
+  expect(spaced[0].x).toBe(1.0);
+  expect(spaced[1].z).toBe(6.0);
 });
 
 describe("Should deserialize raw arrays", () => {

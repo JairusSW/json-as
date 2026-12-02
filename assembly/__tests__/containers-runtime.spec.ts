@@ -35,8 +35,8 @@ describe("Should round-trip mixed container envelopes", () => {
   expect(parsed.set.has("x").toString()).toBe("true");
   expect(parsed.set.has("y").toString()).toBe("true");
   expect(parsed.staticItems.length.toString()).toBe("2");
-  expect(parsed.staticItems[0].x.toString()).toBe("1.0");
-  expect(parsed.staticItems[1].z.toString()).toBe("6.0");
+  expect(parsed.staticItems[0].x).toBe(1.0);
+  expect(parsed.staticItems[1].z).toBe(6.0);
   expect(JSON.stringify(parsed)).toBe(
     '{"map":{"a":[1,2],"b":[3,4,5]},"set":["x","y"],"staticItems":[{"x":1,"y":2,"z":3},{"x":4,"y":5,"z":6}]}',
   );
@@ -45,9 +45,9 @@ describe("Should round-trip mixed container envelopes", () => {
 describe("Should round-trip JSON.Value arrays containing objects, raw, and arrays", () => {
   const values = JSON.parse<JSON.Value[]>('[{"a":1},[2,3],true,"x",null]');
   expect(values.length.toString()).toBe("5");
-  expect(values[0].get<JSON.Obj>().get("a")!.toString()).toBe("1.0");
-  expect(values[1].get<JSON.Arr>().at(0).toString()).toBe("2.0");
-  expect(values[1].get<JSON.Arr>().at(1).toString()).toBe("3.0");
+  expect(values[0].get<JSON.Obj>().get("a")!.toString()).toBe("1");
+  expect(values[1].get<JSON.Arr>().at(0).toString()).toBe("2");
+  expect(values[1].get<JSON.Arr>().at(1).toString()).toBe("3");
   expect(values[2].get<bool>().toString()).toBe("true");
   expect(values[3].get<string>()).toBe("x");
   expect(values[4].type.toString()).toBe(JSON.Types.Null.toString());

@@ -59,7 +59,7 @@ describe("JSON.Arr: deferred copies retain the source they still need", () => {
     __collect();
     // Shallow copies materialize mutable children to share identity. The
     // eager scalar array canonicalizes 2.0 to 2; its numeric value is intact.
-    expect(JSON.stringify(result)).toBe('["text",[2],{"key":3.0}]');
+    expect(JSON.stringify(result)).toBe('["text",[2],{"key":3}]');
     expect(result.getAs<string>(0)).toBe("text");
     expect(result.getAs<JSON.Arr>(1).getAs<f64>(0)).toBe(2.0);
     expect(result.getAs<JSON.Obj>(2).getAs<f64>("key")).toBe(3.0);
@@ -71,7 +71,7 @@ describe("JSON.Arr: materialized children own their remaining deferred source", 
     const result = materializedCopy(splice != 0);
     expect(result._src.length).toBe(0);
     __collect();
-    expect(JSON.stringify(result)).toBe('["text",{"items":[2.0,3.0]},[4]]');
+    expect(JSON.stringify(result)).toBe('["text",{"items":[2,3]},[4]]');
     const items = result.getAs<JSON.Obj>(1).getAs<JSON.Arr>("items");
     expect(items.getAs<f64>(1)).toBe(3.0);
     expect(result.getAs<JSON.Arr>(2).getAs<f64>(0)).toBe(4.0);
@@ -102,5 +102,5 @@ describe("JSON.Arr: materialized filter copies need no outer source anchor", () 
   expect(result._src.length).toBe(0);
   source.clear();
   __collect();
-  expect(JSON.stringify(result)).toBe('[1,"text",{"items":[2.0]}]');
+  expect(JSON.stringify(result)).toBe('[1,"text",{"items":[2]}]');
 });
