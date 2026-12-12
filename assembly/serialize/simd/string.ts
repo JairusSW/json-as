@@ -22,7 +22,7 @@ import { u16_to_hex4_swar } from "../../util/swar";
 // @ts-expect-error: @lazy is a valid decorator
 @lazy const SPLAT_0020 = i16x8.splat(0x0020); // space and control check
 // @ts-expect-error: @lazy is a valid decorator
-@lazy const SPLAT_FFD8 = i16x8.splat(i16(0xd7fe));
+@lazy const SPLAT_FFD8 = i16x8.splat(i16(0xd7ff));
 // @ts-expect-error: @lazy is a valid decorator
 @lazy const SURROGATE_MASK = i16x8.splat(i16(0xf800));
 // @ts-expect-error: @lazy is a valid decorator
