@@ -6,15 +6,42 @@
 // Copyright (c) 2026 Jairus Tanaka
 
 import { bs } from "../../../lib/as-bs";
-import {
-  isCursorWhitespace,
-  readCursorNumber,
-  skipCursorString,
-} from "../../deserialize/cursor";
+import { readCursorNumber, skipCursorString } from "../../deserialize/cursor";
+import { isSpace } from "../../util/isSpace";
 import { scanDigits } from "../../util/scanDigits";
 import { serializeFloat64 } from "./float";
 
 const NUMBER_SLOT = memory.data(sizeof<f64>());
+
+
+@noinline
+function skipLooseString(ptr: usize, end: usize): usize {
+  ptr += 2;
+  let escaped = false;
+  while (ptr < end) {
+    const code = load<u16>(ptr);
+    if (code == 34 && !escaped) return ptr + 2;
+    escaped = code == 92 ? !escaped : false;
+    ptr += 2;
+  }
+  return 0;
+}
+
+
+@inline
+function isLooseTokenEnd(code: u16): bool {
+  return code == 44 || code == 93 || code == 125 || isSpace(code);
+}
+
+
+@noinline
+function skipLooseToken(ptr: usize, end: usize): usize {
+  while (ptr < end) {
+    if (isLooseTokenEnd(load<u16>(ptr))) break;
+    ptr += 2;
+  }
+  return ptr;
+}
 
 
 @inline
@@ -33,35 +60,42 @@ export function serializeSourceRange(start: usize, end: usize): void {
   while (ptr < end) {
     const code = load<u16>(ptr);
     if (code == 34) {
-      const next = skipCursorString(ptr, end);
-      if (!next) break;
+      let next = skipCursorString(ptr, end);
+      if (!next) {
+        next = skipLooseString(ptr, end);
+        if (!next) break;
+      }
       ptr = next;
       continue;
     }
     if (code == 45 || <u32>(code - 48) <= 9) {
       const digits = code == 45 ? ptr + 2 : ptr;
       const integerEnd = scanDigits(digits, end);
-      if (integerEnd == digits) break;
+      if (integerEnd == digits) {
+        ptr = skipLooseToken(digits, end);
+        continue;
+      }
       const suffix = integerEnd < end ? load<u16>(integerEnd) : 0;
       const negativeZero =
         code == 45 && integerEnd - digits == 2 && load<u16>(digits) == 48;
       if (!negativeZero && suffix != 46 && (suffix | 32) != 101) {
         // A bare source integer may be larger than binary64 can represent.
-        ptr = integerEnd;
+        // Preserve the whole token if a bare integer prefix has a malformed suffix.
+        ptr =
+          integerEnd == end || isLooseTokenEnd(suffix)
+            ? integerEnd
+            : skipLooseToken(integerEnd, end);
         continue;
       }
 
       const next = readCursorNumber<f64>(ptr, end, NUMBER_SLOT);
-      if (!next) break;
-      if (next < end) {
-        const delimiter = load<u16>(next);
-        if (
-          delimiter != 44 &&
-          delimiter != 93 &&
-          delimiter != 125 &&
-          !isCursorWhitespace(delimiter)
-        )
-          break;
+      if (!next) {
+        ptr = skipLooseToken(integerEnd, end);
+        continue;
+      }
+      if (next < end && !isLooseTokenEnd(load<u16>(next))) {
+        ptr = skipLooseToken(next, end);
+        continue;
       }
       copySourceRange(pending, ptr);
       serializeFloat64(load<f64>(NUMBER_SLOT));

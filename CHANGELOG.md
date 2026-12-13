@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Behavior changes
+
+- `JSON_STRICT=true` now syntax-checks and ignores unknown object members outside the target schema across both checked-cursor and slow object readers, while continuing to reject incompatible value kinds for known schema fields on both fresh and reused destinations.
+- `JSON.validate(data)` and `JSON_STRICT=true` parsing validate the supplied AssemblyScript string directly as decoded text; removed `normalizeJSONEncoding` and implicit UTF-16-without-BOM byte-packed normalization.
+- Canonicalize floating-point output in `JSON.Value.toString()`, `JSON.Box<f32|f64>.toString()`, and deferred `JSON.Obj` / `JSON.Arr` / `JSON.Value` source-range serialization (`1.0` → `1`, `-0.0` → `0`, non-finite floats → `null`).
+
+### Changes
+
+- Optimize strict checked-cursor parsing across whitespace, key/colon dispatch, signed/unsigned integer fast paths, float arrays, compact boolean/integer sibling runs, and repeated composite `JSON.Raw` validation snapshots while keeping `RAW_REUSE_*` storage lazy and epoch-reset.
+- Preserve strict `JSON_MODE` boundaries and portable compilation when building without SIMD (`NAIVE` never emits `v128` instructions; `skipCheckedOwnedRaw` and cursor fast paths compile cleanly without SIMD, including the signed 64-bit integer fast path).
+- Keep root `JSON.parse<JSON.Raw>(data)` in `JSON_STRICT=true` owning an independent copy of its text so input-buffer reuse and destination reuse cannot alias or corrupt each other.
+- Continue canonicalizing later floats in non-strict deferred source slices after non-strict strings, delimiters, or malformed numeric tokens.
+- Expand cross-runtime benchmarks (`scripts/run-bench.runtimes.sh`) to cover all nine classic payloads with available minified and pretty layouts, plus `BENCH_RUNTIME=wasmtime` support.
+- Align strict string control-character error signaling across NAIVE, SWAR, and SIMD backends, remove unused `validateJSONStringToken` and orphaned `scripts/run-as-test-wasi.mjs`, and refresh reviewed runtime source guards.
+
 ## 2026-11-17 - v2.1.0
 
 ### Upgrading from 2.0

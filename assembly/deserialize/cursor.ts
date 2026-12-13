@@ -288,6 +288,8 @@ function plainStringEnd<ExactLong = i32, VectorEntry = i32>(
 }
 
 // Bit 0 marks key events. Bit 1 marks RFC whitespace. Bits 2–4 hold the Raw token class.
+// Kept as a compile-time memory.data() constant so strict SIMD hot loops can use
+// constant-offset i32.load8_u without an extra add; @lazy drops it in non-SIMD/non-strict builds.
 // @ts-expect-error: @lazy is a valid decorator
 @lazy const RAW_KEY_EVENT_TABLE = memory.data(65_536);
 
@@ -567,12 +569,6 @@ function stringCursor(
       return ((<u64>(ptr + 2)) << 1) | (escaped ? 1 : 0);
     }
     if (code < 32) break;
-    if (JSON_MODE != JSONMode.SIMD && code != 92) {
-      // A SWAR candidate may be an ordinary non-ASCII code unit.
-      if (materialize && escaped) copyRun(ptr, ptr + 2);
-      ptr += 2;
-      continue;
-    }
     if (!escaped) {
       if (materialize) {
         mark = bs.offset - bs.buffer;
@@ -684,11 +680,6 @@ export function skipCursorString<Table = i32, Vector = i32>(
     const code = load<u16>(ptr);
     if (code == 34) return ptr + 2;
     if (code < 32) return 0;
-    if (JSON_MODE != JSONMode.SIMD && code != 92) {
-      // A SWAR candidate may be an ordinary non-ASCII code unit.
-      ptr += 2;
-      continue;
-    }
     ptr += 2;
     ptr = skipCursorStringEscape(ptr, end);
     if (!ptr) return 0;
@@ -777,10 +768,6 @@ function scanCursorKeyTail<Table = i32>(ptr: usize, end: usize): usize {
     const code = load<u16>(ptr);
     if (code == 34) return ptr + 2;
     if (code < 32) return 0;
-    if (JSON_MODE != JSONMode.SIMD && code != 92) {
-      ptr += 2;
-      continue;
-    }
     ptr = skipCursorStringEscape(ptr + 2, end);
     if (!ptr) return 0;
   }
@@ -1958,7 +1945,9 @@ export function skipCheckedValue<Run = i32, Hybrid = i32>(
             }
             let next: usize;
             if (
-              JSON_MODE != JSONMode.SIMD &&
+              ASC_FEATURE_SIMD &&
+              JSON_MODE == JSONMode.SWAR &&
+              isBoolean<Hybrid>() &&
               code > 48 &&
               code <= 57 &&
               end - ptr >= 16 &&
@@ -2041,7 +2030,7 @@ export function skipCheckedRawValue(
   if (
     ASC_FEATURE_SIMD &&
     JSON_STRICT &&
-    JSON_MODE != JSONMode.SIMD &&
+    JSON_MODE == JSONMode.SWAR &&
     start < end
   ) {
     const first = load<u16>(start);
@@ -2057,25 +2046,15 @@ export function skipCheckedRawValue(
 
 // Private snapshots contain only completely validated composite Raw values.
 const RAW_REUSE_CAPACITY: usize = 8_192;
-const RAW_REUSE_DATA: usize =
-  JSON_MODE == JSONMode.SIMD && JSON_STRICT
-    ? memory.data(4 * <i32>RAW_REUSE_CAPACITY)
-    : 0;
-// Each metadata entry stores a byte length and the outer depth at validation.
-const RAW_REUSE_META: usize =
-  JSON_MODE == JSONMode.SIMD && JSON_STRICT ? memory.data(32) : 0;
-
 // @ts-expect-error: @lazy is a valid decorator
-@lazy const SWAR_RAW_REUSE_DATA: usize = memory.data(
-  4 * <i32>RAW_REUSE_CAPACITY,
-);
+@lazy const RAW_REUSE_DATA: usize = memory.data(4 * <i32>RAW_REUSE_CAPACITY);
+// Each metadata entry stores byte length (0), outer depth (4), and epoch (8).
 // @ts-expect-error: @lazy is a valid decorator
-@lazy const SWAR_RAW_REUSE_META: usize = memory.data(64);
-let swarRawReuseEpoch: u64 = 0;
+@lazy const RAW_REUSE_META: usize = memory.data(64);
+let rawReuseEpoch: u64 = 1;
 
 export function resetRawValidationReuse(): void {
-  if (JSON_MODE == JSONMode.SIMD) memory.fill(RAW_REUSE_META, 0, 32);
-  else swarRawReuseEpoch++;
+  rawReuseEpoch++;
 }
 
 // Modulo four, multiplying by the FNV prime maps (hi, lo) to
@@ -2097,6 +2076,7 @@ export function skipCheckedOwnedRaw(
   end: usize,
   depth: i32,
 ): usize {
+  if (!ASC_FEATURE_SIMD) return skipCheckedRawValue(start, end, depth);
   const swar = JSON_MODE == JSONMode.SWAR;
   const available = end - start;
   if (available < 512 || (swar && available >= 4 * 1024 * 1024))
@@ -2104,15 +2084,12 @@ export function skipCheckedOwnedRaw(
   const code = load<u16>(start);
   if (code != 91 && code != 123) return skipCheckedRawValue(start, end, depth);
   const slot = rawSnapshotSlot(start);
-  const meta = swar
-    ? SWAR_RAW_REUSE_META + slot * 16
-    : RAW_REUSE_META + slot * 8;
-  const data = swar ? SWAR_RAW_REUSE_DATA : RAW_REUSE_DATA;
-  const snapshot = data + slot * RAW_REUSE_CAPACITY;
+  const meta = RAW_REUSE_META + slot * 16;
+  const snapshot = RAW_REUSE_DATA + slot * RAW_REUSE_CAPACITY;
   const length = <usize>load<u32>(meta);
   // An exact match at an equal or shallower depth has the same valid nesting.
   if (
-    (!swar || load<u64>(meta, 8) == swarRawReuseEpoch) &&
+    load<u64>(meta, 8) == rawReuseEpoch &&
     length >= 8 &&
     length <= available &&
     <u32>depth <= load<u32>(meta, 4) &&
@@ -2152,7 +2129,7 @@ export function skipCheckedOwnedRaw(
       memory.copy(snapshot, start, bytes);
       store<u32>(meta, <u32>bytes);
       store<i32>(meta, depth, 4);
-      if (swar) store<u64>(meta, swarRawReuseEpoch, 8);
+      store<u64>(meta, rawReuseEpoch, 8);
     }
   }
   return next;

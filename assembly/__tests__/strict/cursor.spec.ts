@@ -526,3 +526,55 @@ describe("Typed cursor readers preserve wrapping, clamping, floating bits and ex
     }).toThrow();
   }
 });
+
+let reusedMismatchInput = "";
+const reusedMismatchDestination = new CursorRecord();
+describe("Strict reused object parsing rejects field type mismatches while ignoring unknown keys", () => {
+  const reused = reusedMismatchDestination;
+  reused.count = 42;
+  reused.text = "keep";
+  const ok = JSON.parse<CursorRecord>(
+    '{"unknown":{"nested":[1,true,null]},"count":9,"extra":"ignored"}',
+    reused,
+  );
+  expect(ok.count).toBe(9);
+  expect(ok.text).toBe("unchanged");
+
+  const mismatches: string[] = [
+    '{"count":"bad"}',
+    '{"count":true}',
+    '{"count":false}',
+    '{"count":null}',
+    '{"count":[]}',
+    '{"count":{}}',
+    '{"line-key":123}',
+    '{"line-key":null}',
+    '{"enabled":"yes"}',
+    '{"enabled":1}',
+  ];
+  for (let i = 0; i < mismatches.length; i++) {
+    reusedMismatchInput = mismatches[i];
+    expect((): void => {
+      JSON.parse<CursorRecord>(reusedMismatchInput, reusedMismatchDestination);
+    }).toThrow();
+  }
+  expect(JSON.parse<CursorRecord>('{"count":12}', reused).count).toBe(12);
+});
+
+describe("Root JSON.Raw owns its text after input buffer reuse and destination reuse", () => {
+  const original = '{"a":[1,2,3]}';
+  const replacement = '{"b":[9,8,7]}';
+  const source = original.repeat(2).substring(0, original.length);
+  const raw = JSON.parse<JSON.Raw>(source);
+
+  const output = JSON.stringify<JSON.Raw>(JSON.Raw.from(replacement), source);
+  expect(output).toBe(replacement);
+  expect(changetype<usize>(output) == changetype<usize>(source)).toBe(true);
+  expect(raw.data).toBe(original);
+
+  const source2 = original.repeat(2).substring(0, original.length);
+  const raw2 = JSON.parse<JSON.Raw>(source2);
+  JSON.parse<JSON.Raw>(replacement, raw2);
+  expect(raw2.data).toBe(replacement);
+  expect(source2).toBe(original);
+});

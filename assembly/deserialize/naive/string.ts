@@ -240,7 +240,10 @@ export function deserializeStringFieldTrusted_NAIVE(
       );
       return srcStart + 2;
     }
-    if (JSON_STRICT && block < 0x20) return 0;
+    if (JSON_STRICT && block < 0x20) {
+      markProductionParseError();
+      return 0;
+    }
     if (block == BACK_SLASH) {
       return deserializeEscapedStringField_NAIVE(
         payloadStart,

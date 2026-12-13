@@ -92,7 +92,11 @@ function appendNinthGeneratedObject<T extends unknown[]>(
   );
   const ptr = changetype<usize>(out);
   const data = changetype<usize>(buffer);
-  memory.copy(data, out.dataStart, 32);
+  memory.copy(
+    data,
+    load<usize>(ptr, offsetof<ArrayBufferView>("dataStart")),
+    32,
+  );
   store<valueof<T>>(data + 32, item);
   store<usize>(ptr, data, offsetof<ArrayBufferView>("buffer"));
   store<usize>(ptr, data, offsetof<ArrayBufferView>("dataStart"));

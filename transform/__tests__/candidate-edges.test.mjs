@@ -105,8 +105,7 @@ try {
                     prefix + "/incompatible/" + reuse,
                     () =>
                       run((g) => {
-                        if (reuse) return g.incompatible(true) === 0;
-                        assert.throws(() => g.incompatible(false));
+                        assert.throws(() => g.incompatible(reuse));
                         return true;
                       }),
                     true,

@@ -542,8 +542,6 @@ export namespace JSON {
         return start + 4;
       }
     }
-    if (JSON_MODE == JSONMode.NAIVE)
-      return readCursorValue<T>(start, end, dst, offset, depth, 0);
     return readCursorValue<T>(start, end, dst, offset, depth);
   }
 
@@ -701,8 +699,9 @@ export namespace JSON {
             const next = skipCheckedValue(first, end);
             if (!next || skipCursorWhitespace(next, end) != end)
               throw new Error("Invalid JSON syntax");
-            // Raw roots intentionally preserve trailing whitespace.
-            const raw = first == start ? data : JSON.Util.ptrToStr(first, end);
+            // Raw roots intentionally preserve trailing whitespace and own an
+            // independent copy of the source text so buffer reuse stays safe.
+            const raw = JSON.Util.ptrToStr(first, end);
             return changetype<T>(JSON.Raw.from(raw));
           }
           // @ts-expect-error: transform-generated checked object reader

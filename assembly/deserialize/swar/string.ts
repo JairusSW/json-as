@@ -348,6 +348,7 @@ function deserializeEscapedStringField_SWAR(
       const char = load<u16>(srcIdx);
       if (JSON_STRICT && char < 32) {
         bs.offset = bs.buffer;
+        markProductionParseError();
         return 0;
       }
       if (char != QUOTE && char != BACK_SLASH) continue; // false positive
@@ -396,6 +397,7 @@ function deserializeEscapedStringField_SWAR(
     }
     if (JSON_STRICT && char < 32) {
       bs.offset = bs.buffer;
+      markProductionParseError();
       return 0;
     }
     if (char != BACK_SLASH) {
@@ -501,7 +503,10 @@ export function deserializeStringFieldTrusted_SWAR(
         );
         return srcIdx + 2;
       }
-      if (JSON_STRICT && char < 32) return 0;
+      if (JSON_STRICT && char < 32) {
+        markProductionParseError();
+        return 0;
+      }
       if (char != BACK_SLASH) continue;
       return deserializeEscapedStringField_SWAR(
         payloadStart,
@@ -524,7 +529,10 @@ export function deserializeStringFieldTrusted_SWAR(
       );
       return srcStart + 2;
     }
-    if (JSON_STRICT && char < 32) return 0;
+    if (JSON_STRICT && char < 32) {
+      markProductionParseError();
+      return 0;
+    }
     if (char == BACK_SLASH) {
       return deserializeEscapedStringField_SWAR(
         payloadStart,

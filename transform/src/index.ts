@@ -5273,6 +5273,24 @@ export class JSONTransform extends Visitor {
       .map((name) => `  let ${name} = false;\n`)
       .join("");
 
+    const allSlowMembers = [
+      ...new Set([
+        ...sortedMembers.string,
+        ...sortedMembers.number,
+        ...sortedMembers.object,
+        ...sortedMembers.array,
+        ...sortedMembers.boolean,
+        ...sortedMembers.null,
+      ]),
+    ];
+    const checkStrictMismatch = STRICT && allSlowMembers.length > 0;
+    const slowMissKey = checkStrictMismatch
+      ? "__unmatchedKey = true;"
+      : "keyStart = 0;";
+    if (checkStrictMismatch) {
+      DESERIALIZE += indent + "  let __unmatchedKey = false;\n";
+    }
+
     DESERIALIZE += indent + "  let depth: i32 = 0;\n";
     DESERIALIZE += indent + "  let lastIndex: usize = 0;\n\n";
 
@@ -5448,14 +5466,13 @@ export class JSONTransform extends Visitor {
       cb: (group: Property[]) => void,
       type: "string" | "array" | "object" | "number" | "boolean" | "null",
     ) => {
-      if (!members.length) {
+      const emitMiss = () => {
         if (type == "string") {
           DESERIALIZE += indent + "              srcStart += 4;\n";
         } else if (type == "boolean" || type == "null" || type == "number") {
           DESERIALIZE += indent + "              srcStart += 2;\n";
         }
-
-        DESERIALIZE += indent + "              keyStart = 0;\n";
+        DESERIALIZE += indent + `              ${slowMissKey}\n`;
         if (
           type == "string" ||
           type == "object" ||
@@ -5463,6 +5480,10 @@ export class JSONTransform extends Visitor {
           type == "number"
         )
           DESERIALIZE += indent + "              break;\n";
+      };
+
+      if (!members.length) {
+        emitMiss();
       } else {
         const groups = groupMembers(members);
         DESERIALIZE += "     switch (<u32>keyEnd - <u32>keyStart) {\n";
@@ -5490,19 +5511,7 @@ export class JSONTransform extends Visitor {
         }
 
         DESERIALIZE += "    default: {\n";
-        if (type == "string") {
-          DESERIALIZE += indent + "              srcStart += 4;\n";
-        } else if (type == "boolean" || type == "null" || type == "number") {
-          DESERIALIZE += indent + "              srcStart += 2;\n";
-        }
-        DESERIALIZE += indent + "              keyStart = 0;\n";
-        if (
-          type == "string" ||
-          type == "object" ||
-          type == "array" ||
-          type == "number"
-        )
-          DESERIALIZE += indent + "              break;\n";
+        emitMiss();
         DESERIALIZE += "        }\n";
         DESERIALIZE += "    }\n";
         if (type != "null" && type != "boolean") DESERIALIZE += "  break;\n";
@@ -5662,39 +5671,59 @@ export class JSONTransform extends Visitor {
       );
     };
 
-    let mbElse = "      ";
-    {
-      // generateGroups(sortedMembers.string, generateComparisons)
-      DESERIALIZE += mbElse + "if (code == 34) {\n";
-      DESERIALIZE += "          lastIndex = srcStart;\n";
-      DESERIALIZE += "          srcStart += 2;\n";
-      DESERIALIZE += "          let escaped = false;\n";
-      DESERIALIZE += "          while (srcStart < srcEnd) {\n";
-      DESERIALIZE += "            const code = load<u16>(srcStart);\n";
-      DESERIALIZE += "            if (code == 34 && !escaped) {\n";
-      if (DEBUG > 1)
+    // generateGroups(sortedMembers.string, generateComparisons)
+    DESERIALIZE += "      if (code == 34) {\n";
+    DESERIALIZE += "          lastIndex = srcStart;\n";
+    DESERIALIZE += "          srcStart += 2;\n";
+    DESERIALIZE += "          let escaped = false;\n";
+    DESERIALIZE += "          while (srcStart < srcEnd) {\n";
+    DESERIALIZE += "            const code = load<u16>(srcStart);\n";
+    DESERIALIZE += "            if (code == 34 && !escaped) {\n";
+    if (DEBUG > 1)
+      DESERIALIZE +=
+        '              console.log("Value (string, ' +
+        ++id +
+        '): " + JSON.Util.ptrToStr(lastIndex, srcStart + 2));';
+    generateGroups(
+      sortedMembers.string,
+      (group) => {
+        generateConsts(group);
+        const first = group[0];
+        const fName = first.alias ?? first.name;
         DESERIALIZE +=
-          '              console.log("Value (string, ' +
-          ++id +
-          '): " + JSON.Util.ptrToStr(lastIndex, srcStart + 2));';
-      generateGroups(
-        sortedMembers.string,
-        (group) => {
-          generateConsts(group);
-          const first = group[0];
-          const fName = first.alias ?? first.name;
+          indent +
+          "            if (" +
+          (first.generic
+            ? `JSON.__acceptsJsonKind<${first.type}>(1) && `
+            : "") +
+          slowComparison(fName, first) +
+          ") { // " +
+          JSON.stringify(fName) +
+          "\n";
+        DESERIALIZE += getSlowValueStore(
+          first,
+          "lastIndex",
+          "srcStart + 2",
+          indent + "              ",
+        );
+        DESERIALIZE += indent + "              srcStart += 4;\n";
+        DESERIALIZE += indent + "              keyStart = 0;\n";
+        DESERIALIZE += indent + "              break;\n";
+        DESERIALIZE += indent + "            }";
+
+        for (let i = 1; i < group.length; i++) {
+          const mem = group[i];
+          const memName = mem.alias ?? mem.name;
           DESERIALIZE +=
             indent +
-            "            if (" +
-            (first.generic
-              ? `JSON.__acceptsJsonKind<${first.type}>(1) && `
-              : "") +
-            slowComparison(fName, first) +
+            " else if (" +
+            (mem.generic ? `JSON.__acceptsJsonKind<${mem.type}>(1) && ` : "") +
+            slowComparison(memName, mem) +
             ") { // " +
-            JSON.stringify(fName) +
+            JSON.stringify(memName) +
             "\n";
           DESERIALIZE += getSlowValueStore(
-            first,
+            mem,
             "lastIndex",
             "srcStart + 2",
             indent + "              ",
@@ -5703,81 +5732,76 @@ export class JSONTransform extends Visitor {
           DESERIALIZE += indent + "              keyStart = 0;\n";
           DESERIALIZE += indent + "              break;\n";
           DESERIALIZE += indent + "            }";
+        }
 
-          for (let i = 1; i < group.length; i++) {
-            const mem = group[i];
-            const memName = mem.alias ?? mem.name;
-            DESERIALIZE +=
-              indent +
-              " else if (" +
-              (mem.generic
-                ? `JSON.__acceptsJsonKind<${mem.type}>(1) && `
-                : "") +
-              slowComparison(memName, mem) +
-              ") { // " +
-              JSON.stringify(memName) +
-              "\n";
-            DESERIALIZE += getSlowValueStore(
-              mem,
-              "lastIndex",
-              "srcStart + 2",
-              indent + "              ",
-            );
-            DESERIALIZE += indent + "              srcStart += 4;\n";
-            DESERIALIZE += indent + "              keyStart = 0;\n";
-            DESERIALIZE += indent + "              break;\n";
-            DESERIALIZE += indent + "            }";
-          }
+        DESERIALIZE += " else {\n";
+        DESERIALIZE += indent + "              srcStart += 4;\n";
+        DESERIALIZE += indent + `              ${slowMissKey}\n`;
+        DESERIALIZE += indent + "              break;\n";
+        DESERIALIZE += indent + "            }\n";
+      },
+      "string",
+    );
+    DESERIALIZE += "          }\n"; // Close break char check
+    DESERIALIZE += "          escaped = code == 92 ? !escaped : false;\n";
+    DESERIALIZE += "          srcStart += 2;\n";
+    DESERIALIZE += "        }\n"; // Close char scan loop
+    DESERIALIZE += "      }"; // Close first char check
 
-          DESERIALIZE += " else {\n";
-          DESERIALIZE += indent + "              srcStart += 4;\n";
-          DESERIALIZE += indent + "              keyStart = 0;\n";
-          DESERIALIZE += indent + "              break;\n";
-          DESERIALIZE += indent + "            }\n";
-        },
-        "string",
-      );
-      DESERIALIZE += "          }\n"; // Close break char check
-      DESERIALIZE += "          escaped = code == 92 ? !escaped : false;\n";
-      DESERIALIZE += "          srcStart += 2;\n";
-      DESERIALIZE += "        }\n"; // Close char scan loop
-      DESERIALIZE += "      }\n"; // Close first char check
-      mbElse = " else ";
-    }
-
-    {
-      DESERIALIZE += mbElse + "if (code - 48 <= 9 || code == 45) {\n";
-      DESERIALIZE += "        lastIndex = srcStart;\n";
-      DESERIALIZE += "        srcStart += 2;\n";
-      DESERIALIZE += "        while (srcStart < srcEnd) {\n";
-      DESERIALIZE += "          const code = load<u16>(srcStart);\n";
+    DESERIALIZE += " else if (code - 48 <= 9 || code == 45) {\n";
+    DESERIALIZE += "        lastIndex = srcStart;\n";
+    DESERIALIZE += "        srcStart += 2;\n";
+    DESERIALIZE += "        while (srcStart < srcEnd) {\n";
+    DESERIALIZE += "          const code = load<u16>(srcStart);\n";
+    DESERIALIZE +=
+      "          if (code == 44 || code == 125 || JSON.Util.isSpace(code)) {\n";
+    if (DEBUG > 1)
       DESERIALIZE +=
-        "          if (code == 44 || code == 125 || JSON.Util.isSpace(code)) {\n";
-      if (DEBUG > 1)
-        DESERIALIZE +=
-          '              console.log("Value (number, ' +
-          ++id +
-          '): " + JSON.Util.ptrToStr(lastIndex, srcStart));';
-      // DESERIALIZE += "          console.log(JSON.Util.ptrToStr(keyStart,keyEnd) + \" = \" + load<u16>(keyStart).toString() + \" val \" + JSON.Util.ptrToStr(lastIndex, srcStart));\n";
+        '              console.log("Value (number, ' +
+        ++id +
+        '): " + JSON.Util.ptrToStr(lastIndex, srcStart));';
+    // DESERIALIZE += "          console.log(JSON.Util.ptrToStr(keyStart,keyEnd) + \" = \" + load<u16>(keyStart).toString() + \" val \" + JSON.Util.ptrToStr(lastIndex, srcStart));\n";
 
-      generateGroups(
-        sortedMembers.number,
-        (group) => {
-          generateConsts(group);
-          const first = group[0];
-          const fName = first.alias ?? first.name;
+    generateGroups(
+      sortedMembers.number,
+      (group) => {
+        generateConsts(group);
+        const first = group[0];
+        const fName = first.alias ?? first.name;
+        DESERIALIZE +=
+          indent +
+          "            if (" +
+          (first.generic
+            ? `JSON.__acceptsJsonKind<${first.type}>(0) && `
+            : "") +
+          slowComparison(fName, first) +
+          ") { // " +
+          JSON.stringify(fName) +
+          "\n";
+        DESERIALIZE += getSlowValueStore(
+          first,
+          "lastIndex",
+          "srcStart",
+          indent + "              ",
+        );
+        DESERIALIZE += indent + "              srcStart += 2;\n";
+        DESERIALIZE += indent + "              keyStart = 0;\n";
+        DESERIALIZE += indent + "              break;\n";
+        DESERIALIZE += indent + "            }";
+
+        for (let i = 1; i < group.length; i++) {
+          const mem = group[i];
+          const memName = mem.alias ?? mem.name;
           DESERIALIZE +=
             indent +
-            "            if (" +
-            (first.generic
-              ? `JSON.__acceptsJsonKind<${first.type}>(0) && `
-              : "") +
-            slowComparison(fName, first) +
+            " else if (" +
+            (mem.generic ? `JSON.__acceptsJsonKind<${mem.type}>(0) && ` : "") +
+            slowComparison(memName, mem) +
             ") { // " +
-            JSON.stringify(fName) +
+            JSON.stringify(memName) +
             "\n";
           DESERIALIZE += getSlowValueStore(
-            first,
+            mem,
             "lastIndex",
             "srcStart",
             indent + "              ",
@@ -5786,96 +5810,90 @@ export class JSONTransform extends Visitor {
           DESERIALIZE += indent + "              keyStart = 0;\n";
           DESERIALIZE += indent + "              break;\n";
           DESERIALIZE += indent + "            }";
+        }
 
-          for (let i = 1; i < group.length; i++) {
-            const mem = group[i];
-            const memName = mem.alias ?? mem.name;
-            DESERIALIZE +=
-              indent +
-              " else if (" +
-              (mem.generic
-                ? `JSON.__acceptsJsonKind<${mem.type}>(0) && `
-                : "") +
-              slowComparison(memName, mem) +
-              ") { // " +
-              JSON.stringify(memName) +
-              "\n";
-            DESERIALIZE += getSlowValueStore(
-              mem,
-              "lastIndex",
-              "srcStart",
-              indent + "              ",
-            );
-            DESERIALIZE += indent + "              srcStart += 2;\n";
-            DESERIALIZE += indent + "              keyStart = 0;\n";
-            DESERIALIZE += indent + "              break;\n";
-            DESERIALIZE += indent + "            }";
-          }
+        DESERIALIZE += " else {\n";
+        DESERIALIZE += indent + "              srcStart += 2;\n";
+        DESERIALIZE += indent + `              ${slowMissKey}\n`;
+        DESERIALIZE += indent + "              break;\n";
+        DESERIALIZE += indent + "            }\n";
+      },
+      "number",
+    );
+    DESERIALIZE += "          }\n"; // Close break char check
+    DESERIALIZE += "          srcStart += 2;\n";
+    DESERIALIZE += "        }\n"; // Close char scan loop
+    DESERIALIZE += "      }"; // Close first char check
 
-          DESERIALIZE += " else {\n";
-          DESERIALIZE += indent + "              srcStart += 2;\n";
-          DESERIALIZE += indent + "              keyStart = 0;\n";
-          DESERIALIZE += indent + "              break;\n";
-          DESERIALIZE += indent + "            }\n";
-        },
-        "number",
-      );
-      DESERIALIZE += "          }\n"; // Close break char check
-      DESERIALIZE += "          srcStart += 2;\n";
-      DESERIALIZE += "        }\n"; // Close char scan loop
-      DESERIALIZE += "      }"; // Close first char check
-      mbElse = " else ";
-    }
-
-    {
-      DESERIALIZE += mbElse + "if (code == 123) {\n";
-      DESERIALIZE += "        lastIndex = srcStart;\n";
-      DESERIALIZE += "        depth++;\n";
-      DESERIALIZE += "        srcStart += 2;\n";
-      DESERIALIZE += "        while (srcStart < srcEnd) {\n";
-      DESERIALIZE += "          const code = load<u16>(srcStart);\n";
-      DESERIALIZE += "          if (code == 34) {\n";
-      // Quotes after an even backslash run close the string. Match the
-      // top-level string scanner instead of checking only the previous code unit.
-      DESERIALIZE += "            srcStart += 2;\n";
-      DESERIALIZE += "            let escaped = false;\n";
-      DESERIALIZE += "            while (srcStart < srcEnd) {\n";
-      DESERIALIZE += "              const stringCode = load<u16>(srcStart);\n";
-      DESERIALIZE += "              if (stringCode == 34 && !escaped) break;\n";
+    DESERIALIZE += " else if (code == 123) {\n";
+    DESERIALIZE += "        lastIndex = srcStart;\n";
+    DESERIALIZE += "        depth++;\n";
+    DESERIALIZE += "        srcStart += 2;\n";
+    DESERIALIZE += "        while (srcStart < srcEnd) {\n";
+    DESERIALIZE += "          const code = load<u16>(srcStart);\n";
+    DESERIALIZE += "          if (code == 34) {\n";
+    // Quotes after an even backslash run close the string. Match the
+    // top-level string scanner instead of checking only the previous code unit.
+    DESERIALIZE += "            srcStart += 2;\n";
+    DESERIALIZE += "            let escaped = false;\n";
+    DESERIALIZE += "            while (srcStart < srcEnd) {\n";
+    DESERIALIZE += "              const stringCode = load<u16>(srcStart);\n";
+    DESERIALIZE += "              if (stringCode == 34 && !escaped) break;\n";
+    DESERIALIZE +=
+      "              escaped = stringCode == 92 ? !escaped : false;\n";
+    DESERIALIZE += "              srcStart += 2;\n";
+    DESERIALIZE += "            }\n";
+    DESERIALIZE +=
+      "            if (srcStart >= srcEnd) return JSON.Util.failProductionParse();\n";
+    DESERIALIZE += "          } else if (code == 125) {\n";
+    DESERIALIZE += "            if (--depth == 0) {\n";
+    DESERIALIZE += "              srcStart += 2;\n";
+    if (DEBUG > 1)
       DESERIALIZE +=
-        "              escaped = stringCode == 92 ? !escaped : false;\n";
-      DESERIALIZE += "              srcStart += 2;\n";
-      DESERIALIZE += "            }\n";
-      DESERIALIZE +=
-        "            if (srcStart >= srcEnd) return JSON.Util.failProductionParse();\n";
-      DESERIALIZE += "          } else if (code == 125) {\n";
-      DESERIALIZE += "            if (--depth == 0) {\n";
-      DESERIALIZE += "              srcStart += 2;\n";
-      if (DEBUG > 1)
+        '              console.log("Value (object, ' +
+        ++id +
+        '): " + JSON.Util.ptrToStr(lastIndex, srcStart));';
+
+    indent = "  ";
+    generateGroups(
+      sortedMembers.object,
+      (group) => {
+        generateConsts(group);
+        const first = group[0];
+        const fName = first.alias ?? first.name;
         DESERIALIZE +=
-          '              console.log("Value (object, ' +
-          ++id +
-          '): " + JSON.Util.ptrToStr(lastIndex, srcStart));';
+          indent +
+          "            if (" +
+          (first.generic
+            ? `JSON.__acceptsJsonKind<${first.type}>(5) && `
+            : "") +
+          slowComparison(fName, first) +
+          ") { // " +
+          JSON.stringify(fName) +
+          "\n";
+        DESERIALIZE += getSlowValueStore(
+          first,
+          "lastIndex",
+          "srcStart",
+          indent + "              ",
+        );
+        DESERIALIZE += indent + "              keyStart = 0;\n";
+        DESERIALIZE += indent + "              break;\n";
+        DESERIALIZE += indent + "            }";
 
-      indent = "  ";
-      generateGroups(
-        sortedMembers.object,
-        (group) => {
-          generateConsts(group);
-          const first = group[0];
-          const fName = first.alias ?? first.name;
+        for (let i = 1; i < group.length; i++) {
+          const mem = group[i];
+          const memName = mem.alias ?? mem.name;
           DESERIALIZE +=
             indent +
-            "            if (" +
-            (first.generic
-              ? `JSON.__acceptsJsonKind<${first.type}>(5) && `
-              : "") +
-            slowComparison(fName, first) +
+            " else if (" +
+            (mem.generic ? `JSON.__acceptsJsonKind<${mem.type}>(5) && ` : "") +
+            slowComparison(memName, mem) +
             ") { // " +
-            JSON.stringify(fName) +
+            JSON.stringify(memName) +
             "\n";
           DESERIALIZE += getSlowValueStore(
-            first,
+            mem,
             "lastIndex",
             "srcStart",
             indent + "              ",
@@ -5883,96 +5901,92 @@ export class JSONTransform extends Visitor {
           DESERIALIZE += indent + "              keyStart = 0;\n";
           DESERIALIZE += indent + "              break;\n";
           DESERIALIZE += indent + "            }";
+        }
 
-          for (let i = 1; i < group.length; i++) {
-            const mem = group[i];
-            const memName = mem.alias ?? mem.name;
-            DESERIALIZE +=
-              indent +
-              " else if (" +
-              (mem.generic
-                ? `JSON.__acceptsJsonKind<${mem.type}>(5) && `
-                : "") +
-              slowComparison(memName, mem) +
-              ") { // " +
-              JSON.stringify(memName) +
-              "\n";
-            DESERIALIZE += getSlowValueStore(
-              mem,
-              "lastIndex",
-              "srcStart",
-              indent + "              ",
-            );
-            DESERIALIZE += indent + "              keyStart = 0;\n";
-            DESERIALIZE += indent + "              break;\n";
-            DESERIALIZE += indent + "            }";
-          }
+        DESERIALIZE += " else {\n";
+        DESERIALIZE += indent + `              ${slowMissKey}\n`;
+        DESERIALIZE += indent + "              break;\n";
+        DESERIALIZE += indent + "            }\n";
+      },
+      "object",
+    );
+    indent = "";
 
-          DESERIALIZE += " else {\n";
-          DESERIALIZE += indent + "              keyStart = 0;\n";
-          DESERIALIZE += indent + "              break;\n";
-          DESERIALIZE += indent + "            }\n";
-        },
-        "object",
-      );
-      indent = "";
+    DESERIALIZE += "            }\n"; // Close break char check
+    DESERIALIZE += "          } else if (code == 123) depth++;\n";
+    DESERIALIZE += "          srcStart += 2;\n";
+    DESERIALIZE += "        }\n"; // Close char scan loop
+    DESERIALIZE += "      }"; // Close first char check
 
-      DESERIALIZE += "            }\n"; // Close break char check
-      DESERIALIZE += "          } else if (code == 123) depth++;\n";
-      DESERIALIZE += "          srcStart += 2;\n";
-      DESERIALIZE += "        }\n"; // Close char scan loop
-      DESERIALIZE += "      }"; // Close first char check
-      mbElse = " else ";
-    }
-    {
-      DESERIALIZE += mbElse + "if (code == 91) {\n";
-      DESERIALIZE += "        lastIndex = srcStart;\n";
-      DESERIALIZE += "        depth++;\n";
-      DESERIALIZE += "        srcStart += 2;\n";
-      DESERIALIZE += "        while (srcStart < srcEnd) {\n";
-      DESERIALIZE += "          const code = load<u16>(srcStart);\n";
-      DESERIALIZE += "          if (code == 34) {\n";
-      // Quotes after an even backslash run close the string. Match the
-      // top-level string scanner instead of checking only the previous code unit.
-      DESERIALIZE += "            srcStart += 2;\n";
-      DESERIALIZE += "            let escaped = false;\n";
-      DESERIALIZE += "            while (srcStart < srcEnd) {\n";
-      DESERIALIZE += "              const stringCode = load<u16>(srcStart);\n";
-      DESERIALIZE += "              if (stringCode == 34 && !escaped) break;\n";
+    DESERIALIZE += " else if (code == 91) {\n";
+    DESERIALIZE += "        lastIndex = srcStart;\n";
+    DESERIALIZE += "        depth++;\n";
+    DESERIALIZE += "        srcStart += 2;\n";
+    DESERIALIZE += "        while (srcStart < srcEnd) {\n";
+    DESERIALIZE += "          const code = load<u16>(srcStart);\n";
+    DESERIALIZE += "          if (code == 34) {\n";
+    // Quotes after an even backslash run close the string. Match the
+    // top-level string scanner instead of checking only the previous code unit.
+    DESERIALIZE += "            srcStart += 2;\n";
+    DESERIALIZE += "            let escaped = false;\n";
+    DESERIALIZE += "            while (srcStart < srcEnd) {\n";
+    DESERIALIZE += "              const stringCode = load<u16>(srcStart);\n";
+    DESERIALIZE += "              if (stringCode == 34 && !escaped) break;\n";
+    DESERIALIZE +=
+      "              escaped = stringCode == 92 ? !escaped : false;\n";
+    DESERIALIZE += "              srcStart += 2;\n";
+    DESERIALIZE += "            }\n";
+    DESERIALIZE +=
+      "            if (srcStart >= srcEnd) return JSON.Util.failProductionParse();\n";
+    DESERIALIZE += "          } else if (code == 93) {\n";
+    DESERIALIZE += "            if (--depth == 0) {\n";
+    DESERIALIZE += "              srcStart += 2;\n";
+    if (DEBUG > 1)
       DESERIALIZE +=
-        "              escaped = stringCode == 92 ? !escaped : false;\n";
-      DESERIALIZE += "              srcStart += 2;\n";
-      DESERIALIZE += "            }\n";
-      DESERIALIZE +=
-        "            if (srcStart >= srcEnd) return JSON.Util.failProductionParse();\n";
-      DESERIALIZE += "          } else if (code == 93) {\n";
-      DESERIALIZE += "            if (--depth == 0) {\n";
-      DESERIALIZE += "              srcStart += 2;\n";
-      if (DEBUG > 1)
+        '              console.log("Value (object, ' +
+        ++id +
+        '): " + JSON.Util.ptrToStr(lastIndex, srcStart));';
+
+    indent = "  ";
+    generateGroups(
+      sortedMembers.array,
+      (group) => {
+        generateConsts(group);
+        const first = group[0];
+        const fName = first.alias ?? first.name;
         DESERIALIZE +=
-          '              console.log("Value (object, ' +
-          ++id +
-          '): " + JSON.Util.ptrToStr(lastIndex, srcStart));';
+          indent +
+          "            if (" +
+          (first.generic
+            ? `JSON.__acceptsJsonKind<${first.type}>(4) && `
+            : "") +
+          slowComparison(fName, first) +
+          ") { // " +
+          JSON.stringify(fName) +
+          "\n";
+        DESERIALIZE += getSlowValueStore(
+          first,
+          "lastIndex",
+          "srcStart",
+          indent + "              ",
+        );
+        DESERIALIZE += indent + "              keyStart = 0;\n";
+        DESERIALIZE += indent + "              break;\n";
+        DESERIALIZE += indent + "            }";
 
-      indent = "  ";
-      generateGroups(
-        sortedMembers.array,
-        (group) => {
-          generateConsts(group);
-          const first = group[0];
-          const fName = first.alias ?? first.name;
+        for (let i = 1; i < group.length; i++) {
+          const mem = group[i];
+          const memName = mem.alias ?? mem.name;
           DESERIALIZE +=
             indent +
-            "            if (" +
-            (first.generic
-              ? `JSON.__acceptsJsonKind<${first.type}>(4) && `
-              : "") +
-            slowComparison(fName, first) +
+            " else if (" +
+            (mem.generic ? `JSON.__acceptsJsonKind<${mem.type}>(4) && ` : "") +
+            slowComparison(memName, mem) +
             ") { // " +
-            JSON.stringify(fName) +
+            JSON.stringify(memName) +
             "\n";
           DESERIALIZE += getSlowValueStore(
-            first,
+            mem,
             "lastIndex",
             "srcStart",
             indent + "              ",
@@ -5980,78 +5994,74 @@ export class JSONTransform extends Visitor {
           DESERIALIZE += indent + "              keyStart = 0;\n";
           DESERIALIZE += indent + "              break;\n";
           DESERIALIZE += indent + "            }";
+        }
 
-          for (let i = 1; i < group.length; i++) {
-            const mem = group[i];
-            const memName = mem.alias ?? mem.name;
-            DESERIALIZE +=
-              indent +
-              " else if (" +
-              (mem.generic
-                ? `JSON.__acceptsJsonKind<${mem.type}>(4) && `
-                : "") +
-              slowComparison(memName, mem) +
-              ") { // " +
-              JSON.stringify(memName) +
-              "\n";
-            DESERIALIZE += getSlowValueStore(
-              mem,
-              "lastIndex",
-              "srcStart",
-              indent + "              ",
-            );
-            DESERIALIZE += indent + "              keyStart = 0;\n";
-            DESERIALIZE += indent + "              break;\n";
-            DESERIALIZE += indent + "            }";
-          }
+        DESERIALIZE += " else {\n";
+        DESERIALIZE += indent + `              ${slowMissKey}\n`;
+        DESERIALIZE += indent + "              break;\n";
+        DESERIALIZE += indent + "            }\n";
+      },
+      "array",
+    );
+    indent = "";
 
-          DESERIALIZE += " else {\n";
-          DESERIALIZE += indent + "              keyStart = 0;\n";
-          DESERIALIZE += indent + "              break;\n";
-          DESERIALIZE += indent + "            }\n";
-        },
-        "array",
-      );
-      indent = "";
+    DESERIALIZE += "            }\n"; // Close break char check
+    DESERIALIZE += "          } else if (code == 91) depth++;\n";
+    DESERIALIZE += "          srcStart += 2;\n";
+    DESERIALIZE += "        }\n"; // Close char scan loop
+    DESERIALIZE += "      }"; // Close first char check
 
-      DESERIALIZE += "            }\n"; // Close break char check
-      DESERIALIZE += "          } else if (code == 91) depth++;\n";
-      DESERIALIZE += "          srcStart += 2;\n";
-      DESERIALIZE += "        }\n"; // Close char scan loop
-      DESERIALIZE += "      }"; // Close first char check
-      mbElse = " else ";
-    }
+    // TRUE
+    DESERIALIZE += " else if (code == 116) {\n";
 
-    {
-      // TRUE
-      DESERIALIZE += mbElse + "if (code == 116) {\n";
-
+    DESERIALIZE += "        if (load<u64>(srcStart) == 28429475166421108) {\n";
+    DESERIALIZE += "          srcStart += 8;\n";
+    if (DEBUG > 1)
       DESERIALIZE +=
-        "        if (load<u64>(srcStart) == 28429475166421108) {\n";
-      DESERIALIZE += "          srcStart += 8;\n";
-      if (DEBUG > 1)
+        '              console.log("Value (bool, ' +
+        ++id +
+        '): " + JSON.Util.ptrToStr(lastIndex, srcStart - 8));';
+    generateGroups(
+      sortedMembers.boolean,
+      (group) => {
+        generateConsts(group);
+        const first = group[0];
+        const fName = first.alias ?? first.name;
         DESERIALIZE +=
-          '              console.log("Value (bool, ' +
-          ++id +
-          '): " + JSON.Util.ptrToStr(lastIndex, srcStart - 8));';
-      generateGroups(
-        sortedMembers.boolean,
-        (group) => {
-          generateConsts(group);
-          const first = group[0];
-          const fName = first.alias ?? first.name;
+          indent +
+          "          if (" +
+          (first.generic
+            ? `JSON.__acceptsJsonKind<${first.type}>(2) && `
+            : "") +
+          slowComparison(fName, first) +
+          ") { // " +
+          JSON.stringify(fName) +
+          "\n";
+        DESERIALIZE += getSlowBooleanStore(
+          first,
+          "true",
+          "srcStart - 8",
+          "srcStart",
+          indent + "            ",
+        );
+        DESERIALIZE += indent + "            srcStart += 2;\n";
+        DESERIALIZE += indent + "            keyStart = 0;\n";
+        DESERIALIZE += indent + "            break;\n";
+        DESERIALIZE += indent + "          }";
+
+        for (let i = 1; i < group.length; i++) {
+          const mem = group[i];
+          const memName = mem.alias ?? mem.name;
           DESERIALIZE +=
             indent +
-            "          if (" +
-            (first.generic
-              ? `JSON.__acceptsJsonKind<${first.type}>(2) && `
-              : "") +
-            slowComparison(fName, first) +
+            " else if (" +
+            (mem.generic ? `JSON.__acceptsJsonKind<${mem.type}>(2) && ` : "") +
+            slowComparison(memName, mem) +
             ") { // " +
-            JSON.stringify(fName) +
+            JSON.stringify(memName) +
             "\n";
           DESERIALIZE += getSlowBooleanStore(
-            first,
+            mem,
             "true",
             "srcStart - 8",
             "srcStart",
@@ -6061,80 +6071,76 @@ export class JSONTransform extends Visitor {
           DESERIALIZE += indent + "            keyStart = 0;\n";
           DESERIALIZE += indent + "            break;\n";
           DESERIALIZE += indent + "          }";
+        }
 
-          for (let i = 1; i < group.length; i++) {
-            const mem = group[i];
-            const memName = mem.alias ?? mem.name;
-            DESERIALIZE +=
-              indent +
-              " else if (" +
-              (mem.generic
-                ? `JSON.__acceptsJsonKind<${mem.type}>(2) && `
-                : "") +
-              slowComparison(memName, mem) +
-              ") { // " +
-              JSON.stringify(memName) +
-              "\n";
-            DESERIALIZE += getSlowBooleanStore(
-              mem,
-              "true",
-              "srcStart - 8",
-              "srcStart",
-              indent + "            ",
-            );
-            DESERIALIZE += indent + "            srcStart += 2;\n";
-            DESERIALIZE += indent + "            keyStart = 0;\n";
-            DESERIALIZE += indent + "            break;\n";
-            DESERIALIZE += indent + "          }";
-          }
+        DESERIALIZE += " else { \n";
+        DESERIALIZE += indent + "              srcStart += 2;\n";
+        DESERIALIZE += indent + `              ${slowMissKey}\n`;
+        DESERIALIZE += indent + "              break;\n";
+        DESERIALIZE += indent + "            }\n";
+      },
+      "boolean",
+    );
 
-          DESERIALIZE += " else { \n";
-          DESERIALIZE += indent + "              srcStart += 2;\n";
-          DESERIALIZE += indent + "              keyStart = 0;\n";
-          DESERIALIZE += indent + "              break;\n";
-          DESERIALIZE += indent + "            }\n";
-        },
-        "boolean",
-      );
+    DESERIALIZE += "        }"; // Close first char check
+    DESERIALIZE += " else {\n";
+    DESERIALIZE +=
+      "          throw new Error(\"Expected to find 'true' but found '\" + JSON.Util.ptrToStr(lastIndex, srcStart) + \"' instead at position \" + (srcEnd - srcStart).toString());\n";
+    DESERIALIZE += "        }"; // Close error check
+    DESERIALIZE += "\n      }"; // Close first char check
 
-      DESERIALIZE += "        }"; // Close first char check
-      DESERIALIZE += " else {\n";
+    // FALSE
+    DESERIALIZE += " else if (code == 102) {\n";
+
+    DESERIALIZE += "        {\n";
+    DESERIALIZE += "          srcStart += 10;\n";
+    if (DEBUG > 1)
       DESERIALIZE +=
-        "          throw new Error(\"Expected to find 'true' but found '\" + JSON.Util.ptrToStr(lastIndex, srcStart) + \"' instead at position \" + (srcEnd - srcStart).toString());\n";
-      DESERIALIZE += "        }"; // Close error check
-      DESERIALIZE += "\n      }"; // Close first char check
+        '              console.log("Value (bool, ' +
+        ++id +
+        '): " + JSON.Util.ptrToStr(lastIndex, srcStart - 10));';
+    generateGroups(
+      sortedMembers.boolean,
+      (group) => {
+        generateConsts(group);
 
-      mbElse = " else ";
-
-      // FALSE
-      DESERIALIZE += mbElse + "if (code == 102) {\n";
-
-      DESERIALIZE += "        {\n";
-      DESERIALIZE += "          srcStart += 10;\n";
-      if (DEBUG > 1)
+        const first = group[0];
+        const fName = first.alias ?? first.name;
         DESERIALIZE +=
-          '              console.log("Value (bool, ' +
-          ++id +
-          '): " + JSON.Util.ptrToStr(lastIndex, srcStart - 10));';
-      generateGroups(
-        sortedMembers.boolean,
-        (group) => {
-          generateConsts(group);
+          indent +
+          "          if (" +
+          (first.generic
+            ? `JSON.__acceptsJsonKind<${first.type}>(2) && `
+            : "") +
+          slowComparison(fName, first) +
+          ") { // " +
+          JSON.stringify(fName) +
+          "\n";
+        DESERIALIZE += getSlowBooleanStore(
+          first,
+          "false",
+          "srcStart - 10",
+          "srcStart",
+          indent + "            ",
+        );
+        DESERIALIZE += indent + "            srcStart += 2;\n";
+        DESERIALIZE += indent + "            keyStart = 0;\n";
+        DESERIALIZE += indent + "            break;\n";
+        DESERIALIZE += indent + "          }";
 
-          const first = group[0];
-          const fName = first.alias ?? first.name;
+        for (let i = 1; i < group.length; i++) {
+          const mem = group[i];
+          const memName = mem.alias ?? mem.name;
           DESERIALIZE +=
             indent +
-            "          if (" +
-            (first.generic
-              ? `JSON.__acceptsJsonKind<${first.type}>(2) && `
-              : "") +
-            slowComparison(fName, first) +
+            " else if (" +
+            (mem.generic ? `JSON.__acceptsJsonKind<${mem.type}>(2) && ` : "") +
+            slowComparison(memName, mem) +
             ") { // " +
-            JSON.stringify(fName) +
+            JSON.stringify(memName) +
             "\n";
           DESERIALIZE += getSlowBooleanStore(
-            first,
+            mem,
             "false",
             "srcStart - 10",
             "srcStart",
@@ -6144,78 +6150,70 @@ export class JSONTransform extends Visitor {
           DESERIALIZE += indent + "            keyStart = 0;\n";
           DESERIALIZE += indent + "            break;\n";
           DESERIALIZE += indent + "          }";
+        }
 
-          for (let i = 1; i < group.length; i++) {
-            const mem = group[i];
-            const memName = mem.alias ?? mem.name;
-            DESERIALIZE +=
-              indent +
-              " else if (" +
-              (mem.generic
-                ? `JSON.__acceptsJsonKind<${mem.type}>(2) && `
-                : "") +
-              slowComparison(memName, mem) +
-              ") { // " +
-              JSON.stringify(memName) +
-              "\n";
-            DESERIALIZE += getSlowBooleanStore(
-              mem,
-              "false",
-              "srcStart - 10",
-              "srcStart",
-              indent + "            ",
-            );
-            DESERIALIZE += indent + "            srcStart += 2;\n";
-            DESERIALIZE += indent + "            keyStart = 0;\n";
-            DESERIALIZE += indent + "            break;\n";
-            DESERIALIZE += indent + "          }";
-          }
+        DESERIALIZE += " else { \n";
+        DESERIALIZE += indent + "              srcStart += 2;\n";
+        DESERIALIZE += indent + `              ${slowMissKey}\n`;
+        DESERIALIZE += indent + "              break;\n";
+        DESERIALIZE += indent + "            }\n";
+      },
+      "boolean",
+    );
 
-          DESERIALIZE += " else { \n";
-          DESERIALIZE += indent + "              srcStart += 2;\n";
-          DESERIALIZE += indent + "              keyStart = 0;\n";
-          DESERIALIZE += indent + "              break;\n";
-          DESERIALIZE += indent + "            }\n";
-        },
-        "boolean",
-      );
+    DESERIALIZE += "        }"; // Close false branch
+    DESERIALIZE += "\n      }"; // Close first char check
 
-      DESERIALIZE += "        }"; // Close false branch
-      DESERIALIZE += "\n      }"; // Close first char check
+    DESERIALIZE += " else if (code == 110) {\n";
 
-      mbElse = " else ";
-    }
-
-    {
-      DESERIALIZE += mbElse + "if (code == 110) {\n";
-
+    DESERIALIZE += "        if (load<u64>(srcStart) == 30399761348886638) {\n";
+    DESERIALIZE += "          srcStart += 8;\n";
+    if (DEBUG > 1)
       DESERIALIZE +=
-        "        if (load<u64>(srcStart) == 30399761348886638) {\n";
-      DESERIALIZE += "          srcStart += 8;\n";
-      if (DEBUG > 1)
-        DESERIALIZE +=
-          '              console.log("Value (null, ' +
-          ++id +
-          '): " + JSON.Util.ptrToStr(lastIndex, srcStart - 8));';
-      generateGroups(
-        sortedMembers.null,
-        (group) => {
-          generateConsts(group);
+        '              console.log("Value (null, ' +
+        ++id +
+        '): " + JSON.Util.ptrToStr(lastIndex, srcStart - 8));';
+    generateGroups(
+      sortedMembers.null,
+      (group) => {
+        generateConsts(group);
 
-          const first = group[0];
-          const fName = first.alias ?? first.name;
+        const first = group[0];
+        const fName = first.alias ?? first.name;
+        DESERIALIZE +=
+          indent +
+          "          if (" +
+          (first.generic
+            ? `JSON.__acceptsJsonKind<${first.type}>(3) && `
+            : "") +
+          slowComparison(fName, first) +
+          ") { // " +
+          JSON.stringify(fName) +
+          "\n";
+        DESERIALIZE += getSlowNullStore(
+          first,
+          "srcStart - 8",
+          "srcStart",
+          indent + "            ",
+        );
+        DESERIALIZE += indent + "            srcStart += 2;\n";
+        DESERIALIZE += indent + "            keyStart = 0;\n";
+        DESERIALIZE += indent + "            break;\n";
+        DESERIALIZE += indent + "          }";
+
+        for (let i = 1; i < group.length; i++) {
+          const mem = group[i];
+          const memName = mem.alias ?? mem.name;
           DESERIALIZE +=
             indent +
-            "          if (" +
-            (first.generic
-              ? `JSON.__acceptsJsonKind<${first.type}>(3) && `
-              : "") +
-            slowComparison(fName, first) +
+            " else if (" +
+            (mem.generic ? `JSON.__acceptsJsonKind<${mem.type}>(3) && ` : "") +
+            slowComparison(memName, mem) +
             ") { // " +
-            JSON.stringify(fName) +
+            JSON.stringify(memName) +
             "\n";
           DESERIALIZE += getSlowNullStore(
-            first,
+            mem,
             "srcStart - 8",
             "srcStart",
             indent + "            ",
@@ -6224,46 +6222,19 @@ export class JSONTransform extends Visitor {
           DESERIALIZE += indent + "            keyStart = 0;\n";
           DESERIALIZE += indent + "            break;\n";
           DESERIALIZE += indent + "          }";
+        }
 
-          for (let i = 1; i < group.length; i++) {
-            const mem = group[i];
-            const memName = mem.alias ?? mem.name;
-            DESERIALIZE +=
-              indent +
-              " else if (" +
-              (mem.generic
-                ? `JSON.__acceptsJsonKind<${mem.type}>(3) && `
-                : "") +
-              slowComparison(memName, mem) +
-              ") { // " +
-              JSON.stringify(memName) +
-              "\n";
-            DESERIALIZE += getSlowNullStore(
-              mem,
-              "srcStart - 8",
-              "srcStart",
-              indent + "            ",
-            );
-            DESERIALIZE += indent + "            srcStart += 2;\n";
-            DESERIALIZE += indent + "            keyStart = 0;\n";
-            DESERIALIZE += indent + "            break;\n";
-            DESERIALIZE += indent + "          }";
-          }
+        DESERIALIZE += " else { \n";
+        DESERIALIZE += indent + "              srcStart += 2;\n";
+        DESERIALIZE += indent + `              ${slowMissKey}\n`;
+        DESERIALIZE += indent + "              break;\n";
+        DESERIALIZE += indent + "            }\n";
+      },
+      "null",
+    );
 
-          DESERIALIZE += " else { \n";
-          DESERIALIZE += indent + "              srcStart += 2;\n";
-          DESERIALIZE += indent + "              keyStart = 0;\n";
-          DESERIALIZE += indent + "              break;\n";
-          DESERIALIZE += indent + "            }\n";
-        },
-        "null",
-      );
-
-      DESERIALIZE += "        }"; // Close first char check
-      DESERIALIZE += "\n      }"; // Close first char check
-
-      mbElse = " else ";
-    }
+    DESERIALIZE += "        }"; // Close first char check
+    DESERIALIZE += "\n      }"; // Close first char check
 
     DESERIALIZE += " else {\n";
     if (STRICT) DESERIALIZE += "   return JSON.Util.failProductionParse();\n";
@@ -6272,6 +6243,43 @@ export class JSONTransform extends Visitor {
       DESERIALIZE += "   keyStart = 0;\n";
     }
     DESERIALIZE += "}\n";
+    if (checkStrictMismatch) {
+      // Unknown keys are ignored in strict mode, but known schema fields given
+      // an incompatible JSON value kind must still fail.
+      DESERIALIZE += "      if (__unmatchedKey) {\n";
+      const allGroups = groupMembers(allSlowMembers);
+      DESERIALIZE += "        switch (<u32>keyEnd - <u32>keyStart) {\n";
+      for (const group of allGroups) {
+        const groupLen = (group[0].alias ?? group[0].name).length << 1;
+        DESERIALIZE += "          case " + groupLen + ": {\n";
+        const emitStrictMismatch = (tree: KeyDispatch<Property>): void => {
+          if ("members" in tree) {
+            generateConsts(tree.members);
+            const checks = tree.members
+              .map(
+                (member) => `(${getComparison(member.alias ?? member.name)})`,
+              )
+              .join(" || ");
+            DESERIALIZE += `            if (${checks}) return JSON.Util.failProductionParse();\n`;
+            DESERIALIZE += "            break;\n";
+          } else {
+            DESERIALIZE += `            if (load<u16>(keyStart, ${tree.offset << 1}) < ${tree.pivot}) {\n`;
+            emitStrictMismatch(tree.left);
+            DESERIALIZE += "            } else {\n";
+            emitStrictMismatch(tree.right);
+            DESERIALIZE += "            }\n";
+          }
+        };
+        emitStrictMismatch(
+          keyDispatch(group, (member) => member.alias ?? member.name),
+        );
+        DESERIALIZE += "          }\n";
+      }
+      DESERIALIZE += "        }\n";
+      DESERIALIZE += "        __unmatchedKey = false;\n";
+      DESERIALIZE += "        keyStart = 0;\n";
+      DESERIALIZE += "      }\n";
+    }
     DESERIALIZE += "\n    }\n"; // Close value portion
 
     indentDec();

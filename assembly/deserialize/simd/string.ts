@@ -381,6 +381,7 @@ function deserializeEscapedStringField_SIMD(
     }
     if (JSON_STRICT && char < 32) {
       bs.offset = bs.buffer;
+      markProductionParseError();
       return 0;
     }
     if (char != BACK_SLASH) {
@@ -466,7 +467,10 @@ export function deserializeStringFieldTrusted_SIMD(
       recordStringFieldTrace(dstFieldPtr, payloadStart, next);
       return next;
     }
-    if (JSON_STRICT && char < 32) return 0;
+    if (JSON_STRICT && char < 32) {
+      markProductionParseError();
+      return 0;
+    }
     // backslash → vectorized escaped scan (no more SWAR fallback)
     const next = deserializeEscapedStringField_SIMD(
       payloadStart,
@@ -490,7 +494,10 @@ export function deserializeStringFieldTrusted_SIMD(
       recordStringFieldTrace(dstFieldPtr, payloadStart, next);
       return next;
     }
-    if (JSON_STRICT && char < 32) return 0;
+    if (JSON_STRICT && char < 32) {
+      markProductionParseError();
+      return 0;
+    }
     if (char == BACK_SLASH) {
       const next = deserializeEscapedStringField_SIMD(
         payloadStart,

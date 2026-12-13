@@ -382,6 +382,23 @@ describe("JSON.Obj whole-source passthrough invalidates for deep mutation", () =
   const child = obj.getAs<JSON.Obj>("child");
   child.set("x", 2);
   expect(JSON.stringify(obj)).toBe('{"child":{"x":2},"keep":[1,2]}');
+
+  // Non-strict deferred tokens do not prevent later floats in the same slice from canonicalizing.
+  expect(JSON.stringify(JSON.parse<JSON.Obj>('{"a":1.,"b":2.0}'))).toBe(
+    '{"a":1.,"b":2}',
+  );
+  expect(JSON.stringify(JSON.parse<JSON.Obj>('{"a":01.0,"b":2.0}'))).toBe(
+    '{"a":01.0,"b":2}',
+  );
+  expect(
+    JSON.stringify(JSON.parse<JSON.Obj>('{"nested":{"a":1x2.0,"b":2.0}}')),
+  ).toBe('{"nested":{"a":1x2.0,"b":2}}');
+  expect(JSON.stringify(JSON.parse<JSON.Obj>('{"a":"raw\t","b":2.0}'))).toBe(
+    '{"a":"raw\t","b":2}',
+  );
+  expect(JSON.stringify(JSON.parse<JSON.Obj>('{"a":1.0\u000c,"b":2.0}'))).toBe(
+    '{"a":1\u000c,"b":2}',
+  );
 });
 
 describe("Lazy-by-default: deep nesting peels one level at a time", () => {
